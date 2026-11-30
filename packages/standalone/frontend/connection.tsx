@@ -41,7 +41,7 @@ export function Connection({ summary, host, active }: { summary: Summary; host: 
     void run(async () => setApiKey(await host.rotateKey()), t('conn.rotated'))
   }
   return <div className="connection-browser" data-testid="connection-ready">
-    <header className="dashboard-heading"><div><div className="heading-eyebrow">CONNECT YOUR TOOLS</div>
+    <header className="dashboard-heading"><div><div className="heading-eyebrow">{t('atlas.connect')}</div>
       <h1>{t('conn.heading')}</h1><p>{t('conn.sub')}</p></div>
       <Cable size={22} aria-hidden="true" /></header>
     {notice && <p className="connection-feedback" role="status"><CircleCheck size={15} />{notice}</p>}

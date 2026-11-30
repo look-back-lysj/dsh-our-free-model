@@ -1,11 +1,13 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { AlertCircle } from 'lucide-react'
-import { Sidebar, Topbar, pageIdsFor, FEEDBACK_ENABLED } from './components/shell'
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { AppShell } from './components/shell'
+import type { ServiceState } from './components/shell'
+import { AccessLayout, LoadingScreen, LoginScreen } from './components/access'
+import { Button, InlineNotice, LiveRegion, PageState, Toast } from './components/ui'
 import { Overview } from './components/overview'
 import { Connection } from './connection'
-import { t, getLocale as locale, switchLocale } from './i18n.mjs'
+import { t, numLocale } from './i18n.mjs'
 import { Agents } from './agents'
 import { Providers } from './providers'
 import { NativeAccounts } from './native'
@@ -15,80 +17,539 @@ import { Workspace } from './workspace'
 import { Plugins } from './plugins'
 import { PluginPage } from './plugin-page'
 import { DisclaimerDialog } from './components/disclaimer-dialog'
-import type { Host, Page, PluginPage as PluginPageRecord, ServiceSettings, Snapshot } from './types'
 import { DesktopUpdate } from './desktop-update'
+import { SponsorPage, SponsorNotice } from './sponsor'
+import { Feedback } from './feedback'
+import { FEEDBACK_ENABLED, hashPage, isCorePage, navigationFor, pageHref, pageIdsFor, pageLabel, permissionMatches } from './navigation'
+import { failureMessage, localizedFailure, management } from './management'
+import { advanceSession, sessionGeneration } from './session-events.mjs'
+import type { Host, Page, PluginPage as PluginPageRecord, RefreshOutcome, ServiceSettings, Stats, StatsIssue, Summary } from './types'
 import './app.css'
 import './workbench.css'
 import './plugins.css'
 import './plugin-page.css'
-import { SponsorPage, SponsorNotice } from './sponsor'
-import { Feedback } from './feedback'
 import './feedback.css'
 
-const API = '/api/management'
-const platform = document.getElementById('root')?.dataset.loginPlatform ?? (/Windows/i.test(navigator.userAgent) ? 'windows' : /Macintosh|Mac OS/i.test(navigator.userAgent) ? 'macos' : 'unsupported')
-const terminalName = platform === 'windows' ? 'PowerShell' : t('app.terminal')
-type Request = <T = any>(path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal) => Promise<T>
-const messageOf = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? t('err.timeout') : error.message : t('err.requestFailed')
 const NO_PLUGIN_PAGES: PluginPageRecord[] = []
+const CACHED_PAGES = ['models', 'usage', 'settings'] as const
+type CachedPage = typeof CACHED_PAGES[number]
+type CachedPageProps = { summary: Summary; stats?: Stats; host: Host; active: boolean; statsStale: boolean; preparing?: boolean }
+type CachedComponent = (props: CachedPageProps) => ReactNode
+const cachedPageImports: Record<CachedPage, () => Promise<CachedComponent>> = {
+  models: () => import('./models').then(value => value.Models),
+  // 用量页只有在统计数据存在时才会进入缓存渲染。
+  usage: () => import('./usage').then(value => value.Usage as CachedComponent),
+  settings: () => import('./settings').then(value => value.Settings),
+}
+const cachedComponents: Partial<Record<CachedPage, CachedComponent>> = {}
+const pendingComponents: Partial<Record<CachedPage, Promise<CachedComponent>>> = {}
 
-function LoginScreen({ request }: { request: Request }) {
-  const [key, setKey] = useState(''), [error, setError] = useState(''), [status, setStatus] = useState(''), [busy, setBusy] = useState(false)
-  const command = platform === 'windows'
-    ? '$ofmLogin = Get-Content -LiteralPath "$env:USERPROFILE\\.our-free-model\\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json; $(if ($ofmLogin.managementKey) { $ofmLogin.managementKey } else { $ofmLogin.forwardKey }) | Set-Clipboard'
-    : platform === 'macos'
-      ? `node -e 'const fs = require("node:fs"); const {execFileSync} = require("node:child_process"); const settings = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const key = settings.managementKey ?? settings.forwardKey; if (typeof key !== "string" || !key.trim()) throw new Error("missing login token"); execFileSync("/usr/bin/pbcopy", [], {input: key});' "$HOME/.our-free-model/settings.json"`
-      : `node -e 'const fs = require("node:fs"); const settings = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); const key = settings.managementKey ?? settings.forwardKey; if (typeof key !== "string" || !key.trim()) throw new Error("missing login token"); process.stdout.write(key + "\\n");' "$HOME/.our-free-model/settings.json"`
-  const submit = async (event: FormEvent) => { event.preventDefault(); if (busy) return; setBusy(true); setError(''); try { await request('/session', { key: key.trim() }); setKey(''); window.dispatchEvent(new CustomEvent('ofm:logged-in')) } catch (reason) { setError(messageOf(reason)) } finally { setBusy(false) } }
-  const openTerminal = async () => { if (platform === 'unsupported' || busy) return; setBusy(true); setStatus(t.format('login.opening', { terminal: terminalName })); try { await request('/login/terminal', {}, 15000); setStatus(t.format('login.requested', { terminal: terminalName })); document.getElementById('login-key')?.focus() } catch (reason) { setStatus(t.format('login.openFailed', { detail: messageOf(reason) })) } finally { setBusy(false) } }
-  const copyCommand = async () => { try { await navigator.clipboard.writeText(command); setStatus(t.format('login.commandCopied', { terminal: terminalName })) } catch { const input = document.getElementById('login-command') as HTMLTextAreaElement | null; input?.focus(); input?.select(); setStatus(t.format('login.copyNotAllowed', { key: platform === 'macos' ? 'Command+C' : 'Ctrl+C' })) } }
-  return <section id="login-screen" className="login-shell" data-testid="login-screen"><div className="login-card login-card-enter"><span className="login-card-glow" aria-hidden="true" /><div className="brand-mark" aria-hidden="true">ofm<span>.</span></div>
-    <span className="eyebrow">OUR FREE MODEL / LOCAL CONSOLE</span><h1>{t('login.heading')}</h1><p>{t('login.intro')}</p>
-    <form id="login-form" onSubmit={event => { void submit(event) }}><label htmlFor="login-key">{t('login.tokenLabel')}</label><input id="login-key" name="key" type="password" autoComplete="off" placeholder="ofm-…" required value={key} onChange={event => setKey(event.target.value)} /><button className={"primary" + (busy ? " is-busy" : "")} type="submit" disabled={busy}>{busy && <span className="ui-spinner" aria-hidden="true" />}<span className="login-submit-label">{t('login.submit')}</span> <span aria-hidden="true">→</span></button></form>
-    {error && <p id="login-error" role="alert" className="error login-error-enter">{error}</p>}<div className="login-help"><h2>{t('login.noToken')}</h2><p id="login-terminal-help">{platform === 'unsupported' ? t('login.manualHint') : t.format('login.autoHint', { terminal: terminalName })}</p>
-      <button id="login-terminal" className="secondary" type="button" data-login-platform={platform} disabled={platform === 'unsupported' || busy} onClick={() => void openTerminal()}>{t.format('login.openButton', { terminal: platform === 'windows' ? ' PowerShell ' : t('app.terminal') })}</button><p id="login-help-status" role="status">{status}</p><details><summary>{t('login.manualHeading')}</summary><p>{t('login.pathBefore')}<code>.our-free-model/settings.json</code>{t('login.pathAfter')}<code>managementKey</code>{t('login.fieldAfter')}</p><label id="login-command-label" htmlFor="login-command">{t('login.commandLabel')}</label><textarea id="login-command" readOnly rows={4} spellCheck={false} value={command} /><button id="copy-login-command" className="text-button" type="button" onClick={() => void copyCommand()}>{t('login.copyCommand')}</button></details></div><small>{t('login.note')}</small><div className="login-lang-row"><button className="text-button" type="button" data-testid="login-lang" onClick={() => switchLocale(locale() === 'zh' ? 'en' : 'zh')}>{locale() === 'zh' ? t('login.switchToEnglish') : t('nav.switchToChinese')}</button></div></div></section>
+function loadCachedPage(name: CachedPage) {
+  return pendingComponents[name] ??= cachedPageImports[name]().then(Component => {
+    cachedComponents[name] = Component
+    return Component
+  }).finally(() => { delete pendingComponents[name] })
 }
-function LoadingScreen() { return <div id="loading-screen" className="loading-screen"><div className="loading-inner"><div className="brand-mark loading-brand">ofm<span>·</span></div><span className="loading-bar" aria-hidden="true"><span className="loading-bar-fill" /></span><p>{t('ui.connecting')}</p></div></div> }
-function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Snapshot['summary'] & { reload(): void } }) {
-  const [module, setModule] = useState<typeof import('./channels.mjs')>(); const generation = useRef(0); const summaryRef = useRef(summary); summaryRef.current = summary
-  useEffect(() => { const current = ++generation.current; let alive = true; void import('./channels.mjs').then(value => { if (alive && current === generation.current) setModule(value) }); return () => { alive = false; generation.current++; module?.hide() } }, [kind])
-  useEffect(() => { if (!module) return; module.show(kind, summaryRef.current); return () => module.hide() }, [module, kind])
-  return <div id="channel-root" className="ofm_root" role={module ? undefined : 'status'}>{module ? null : t('ui.loadingChannels')}</div>
+
+type Unavailable = Exclude<ServiceState, 'online' | 'paused'>
+
+function statusOf(error: unknown) {
+  return (error as { status?: number } | undefined)?.status
 }
-function LazyPage({ name, snapshot, host, active }: { name: 'models' | 'usage' | 'settings'; snapshot: Snapshot; host: Host; active: boolean }) {
-  const [module, setModule] = useState<any>(); useEffect(() => { let alive = true; const loaded = name === 'models' ? import('./models') : name === 'usage' ? import('./usage') : import('./settings'); void loaded.then(value => { if (alive) setModule(value) }); return () => { alive = false } }, [name])
-  if (!module) return <p role="status">{t('ui.loadingPage')}</p>; const Component = module[name === 'models' ? 'Models' : name === 'usage' ? 'Usage' : 'Settings']; return <Component summary={snapshot.summary} stats={snapshot.stats} host={host} active={active} />
+
+function connectionFailure(error: unknown): Unavailable {
+  if (navigator.onLine === false) return 'offline'
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  const status = statusOf(error)
+  if (error instanceof TypeError || error instanceof Error && error.name === 'TimeoutError') return local ? 'local' : 'remote'
+  if (!local && (status === 502 || status === 504)) return 'remote'
+  return 'unreachable'
 }
+
+function BrokenPage({ title, detail, retry }: { title: string; detail: string; retry(): void }) {
+  return <PageState kind="error" title={title} detail={detail} actions={<Button onClick={retry}>{t('action.retry')}</Button>} />
+}
+
+function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Summary & { reload(): void } }) {
+  const [module, setModule] = useState<typeof import('./channels.mjs')>()
+  const [failed, setFailed] = useState(false)
+  const summaryRef = useRef(summary)
+  summaryRef.current = summary
+  useEffect(() => {
+    let alive = true
+    void import('./channels.mjs').then(value => { if (alive) setModule(value) }, () => { if (alive) setFailed(true) })
+    return () => { alive = false }
+  }, [])
+  useEffect(() => {
+    if (!module) return
+    module.show(kind, summaryRef.current)
+    return () => module.hide()
+  }, [module, kind])
+  if (failed) return <BrokenPage title={t('atlas.pageFailed')} detail={t('atlas.pageFailedDetail')} retry={() => location.reload()} />
+  return <div id="channel-root" className="ofm_root">
+    {!module && <PageState kind="loading" title={t('ui.loadingChannels')} />}
+  </div>
+}
+
+function LazyPage({ name, ...props }: CachedPageProps & { name: CachedPage }) {
+  const [Component, setComponent] = useState(() => cachedComponents[name])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (Component) return
+    let alive = true
+    void loadCachedPage(name).then(value => { if (alive) setComponent(() => value) }, () => { if (alive) setFailed(true) })
+    return () => { alive = false }
+  }, [name, Component])
+  // 不在加载提示上提前消耗内容的进场时间。
+  const className = props.active ? Component || failed ? 'page-stage' : 'page-stage page-stage-loading'
+    : props.preparing ? 'page-stage-preparing' : undefined
+  return <div className={className} hidden={!props.active && !props.preparing} inert={props.preparing}>
+    {Component ? <Component {...props} /> : failed
+      ? <BrokenPage title={t('atlas.pageFailed')} detail={t('atlas.pageFailedDetail')} retry={() => location.reload()} />
+      : <PageState kind="loading" title={t('ui.loadingPage')} />}
+  </div>
+}
+
+function focusPageHeading() {
+  const main = document.getElementById('main-content')
+  const heading = main?.querySelector<HTMLElement>('.page-stage h1')
+  if (heading) {
+    heading.tabIndex = -1
+    heading.focus()
+  } else main?.focus()
+}
+
 function App() {
-  const [mode, setMode] = useState<'loading' | 'login' | 'ready'>('loading'), [snapshot, setSnapshot] = useState<Snapshot>(), [page, setPage] = useState<Page>('overview'), [notice, setNotice] = useState(''), [error, setError] = useState('')
+  const [mode, setMode] = useState<'loading' | 'login' | 'disconnected' | 'ready'>('loading')
+  const [summary, setSummary] = useState<Summary>()
+  const [stats, setStats] = useState<Stats>()
+  const [statsIssue, setStatsIssue] = useState<StatsIssue>()
+  const [connection, setConnection] = useState<Unavailable>()
+  const [reconnecting, setReconnecting] = useState(false)
+  const [lastSync, setLastSync] = useState<number>()
+  const [requestedPage, setRequestedPage] = useState<Page | undefined>(() => hashPage(location.hash))
   const [visited, setVisited] = useState<Page[]>([])
-  const pluginPages = snapshot?.summary.plugins?.pages ?? NO_PLUGIN_PAGES
-  const pageIds = useMemo(() => pageIdsFor(pluginPages), [pluginPages])
-  const pluginPage = pluginPages.find(entry => entry.id === page)
-  // The disclaimer reads once on the first console visit and is reopenable from
-  // the sidebar. It never gates the lanes: acknowledging only writes a setting.
-  const [disclaimer, setDisclaimer] = useState<{ acknowledged?: boolean } | undefined>(undefined)
+  const [modelsPrepared, setModelsPrepared] = useState(false)
+  const [loginReason, setLoginReason] = useState('')
+  const [notice, setNotice] = useState<{ message: string; tone?: 'warning'; refreshSuccess?: true; source?: Element | null }>()
+  const [error, setError] = useState('')
+  const [permission, setPermission] = useState<Page>()
+  const [accessDenied, setAccessDenied] = useState(false)
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
-  const generation = useRef(0), loading = useRef<Promise<void> | undefined>(undefined), authenticated = useRef(false), settingsRevision = useRef(0)
-  const enterLogin = (reason = '') => { generation.current++; loading.current = undefined; authenticated.current = false; setSnapshot(undefined); setVisited([]); setPage('overview'); setError(reason); setNotice(''); setMode('login') }
-  const request: Request = async (path, body, timeoutMs = 10000, signal) => { const current = generation.current; const response = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', headers: { ...body === undefined ? {} : { 'content-type': 'application/json' }, 'x-ofm-lang': locale() }, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) }); const value = await response.json(); if (!response.ok) { const reason = Object.assign(new Error(value.error ?? t.format('err.requestFailedStatus', { status: response.status })), { status: response.status }); if (current === generation.current && response.status === 401 && path !== '/session') enterLogin(reason.message); throw reason } if (current !== generation.current) throw new Error(t('err.sessionChanged')); return value }
-  const loadData = async () => { if (loading.current) return loading.current; const current = generation.current, revision = settingsRevision.current; const pending = Promise.all([request('/summary'), request('/stats')]).then(([summary, stats]) => { if (current !== generation.current) return; setSnapshot(previous => ({ summary: revision !== settingsRevision.current && previous ? { ...summary, settings: previous.summary.settings } : summary, stats })); authenticated.current = true; setMode('ready'); setError('') }).finally(() => { if (loading.current === pending) loading.current = undefined }); loading.current = pending; return pending }
-  const host = useMemo<Host>(() => ({ navigate: next => { if (pageIds.includes(next)) { setPage(next); setVisited(previous => previous.includes(next) ? previous : [...previous, next]); setError(''); setNotice('') } }, refresh: async () => { await loadData() }, copy: async value => { await navigator.clipboard.writeText(value); setNotice(t('notice.copied')) }, getApiKey: async () => (await request<{ key: string }>('/key')).key, rotateKey: async () => (await request<{ key: string }>('/key/rotate', { confirm: true })).key, logout: async () => { await request('/logout', {}); enterLogin(t('notice.signedOut')) }, error: reason => setError(messageOf(reason)), testModel: (model, signal) => request('/models/test', { model }, 330000, signal), refreshModels: async (probe, signal) => { await request('/models/refresh', { probe }, 300000, signal); if (!signal.aborted) await loadData() }, saveSettings: async (settings: Partial<ServiceSettings>) => { const value = await request<{ settings: ServiceSettings }>('/settings', settings); settingsRevision.current++; setSnapshot(previous => previous ? { ...previous, summary: { ...previous.summary, settings: value.settings } } : previous); return value.settings }, clearLaneExits: async () => { const value = await request<{ exits: number }>('/lane/clear', {}); return Number(value?.exits) || 0 }, request: (path, body, timeoutMs) => request(path, body, timeoutMs) }), [pageIds])
-  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [page])
-  useEffect(() => { const onUnauthorized = () => enterLogin(t('err.sessionExpired')); window.addEventListener('ofm:unauthorized', onUnauthorized); return () => window.removeEventListener('ofm:unauthorized', onUnauthorized) }, [])
-  useEffect(() => { const token = new URLSearchParams(location.hash.slice(1)).get('login'); if (token) history.replaceState(null, '', location.pathname + location.search); void (async () => { try { if (token) await request('/session', { bootstrapToken: token }); await loadData() } catch (reason) { enterLogin((reason as any)?.status === 401 && !token ? '' : messageOf(reason)) } })() }, [])
-  useEffect(() => { if (mode !== 'ready') return; const timer = window.setInterval(() => { if (!document.hidden) void loadData().catch(reason => setError(messageOf(reason))) }, 15000); return () => window.clearInterval(timer) }, [mode])
+  const disclaimerReturnFocus = useRef<(() => HTMLElement | null) | undefined>(undefined)
+  const loadInFlight = useRef<Promise<RefreshOutcome | undefined> | undefined>(undefined)
+  const authenticated = useRef(false)
+  const settingsRevision = useRef(0)
+  const scrollPositions = useRef(new Map<Page, number>())
+  const visibleScrollKey = useRef<Page | undefined>(undefined)
+  const lastHash = useRef(location.hash)
+  const recoveryFocus = useRef(false)
+  const returningToPlugins = useRef(false)
+  const pluginPages = summary?.plugins?.pages ?? NO_PLUGIN_PAGES
+  const navigation = useMemo(() => navigationFor(pluginPages), [pluginPages])
+  const pageIds = useMemo(() => pageIdsFor(navigation), [navigation])
+  const missingPlugin = requestedPage?.startsWith('plugin:') === true && !pageIds.includes(requestedPage)
+  const page = missingPlugin ? 'plugins' : requestedPage && pageIds.includes(requestedPage) ? requestedPage : 'overview'
+  const pageRef = useRef(page)
+  pageRef.current = page
+  const modelsVisited = visited.includes('models')
+
+  function enterLogin(reason = '') {
+    advanceSession()
+    loadInFlight.current = undefined
+    authenticated.current = false
+    scrollPositions.current.clear()
+    visibleScrollKey.current = undefined
+    setSummary(undefined)
+    setStats(undefined)
+    setStatsIssue(undefined)
+    setAccessDenied(false)
+    setConnection(undefined)
+    setLastSync(undefined)
+    setVisited([])
+    setModelsPrepared(false)
+    setPermission(undefined)
+    setDisclaimerOpen(false)
+    setLoginReason(reason)
+    setNotice(undefined)
+    setError('')
+    setMode('login')
+  }
+
+  function loadData() {
+    if (loadInFlight.current) return loadInFlight.current
+    const epoch = sessionGeneration()
+    const revision = settingsRevision.current
+    const pending = Promise.allSettled([
+      management<Summary>('/summary', undefined, undefined, { timeoutMs: 10000 }),
+      management<Stats>('/stats', undefined, undefined, { timeoutMs: 10000 }),
+    ]).then(([summaryResult, statsResult]): RefreshOutcome | undefined => {
+      if (epoch !== sessionGeneration()) return
+      if (summaryResult.status === 'rejected' || statsResult.status === 'rejected') {
+        setNotice(previous => previous?.refreshSuccess ? undefined : previous)
+      }
+      if (summaryResult.status === 'rejected') {
+        if (statusOf(summaryResult.reason) === 403) {
+          setAccessDenied(true)
+          setConnection(undefined)
+          setSummary(undefined)
+          setStats(undefined)
+          setStatsIssue(undefined)
+          setLastSync(undefined)
+          setVisited([])
+          setNotice(undefined)
+          setError('')
+          setDisclaimerOpen(false)
+          setMode('disconnected')
+        } else {
+          setAccessDenied(false)
+          setConnection(connectionFailure(summaryResult.reason))
+          if (!authenticated.current) setMode('disconnected')
+        }
+        throw summaryResult.reason
+      }
+      authenticated.current = true
+      const latest = summaryResult.value
+      setSummary(previous => revision !== settingsRevision.current && previous
+        ? { ...latest, settings: previous.settings } : latest)
+      const issue = statsResult.status === 'rejected'
+        ? statusOf(statsResult.reason) === 403 ? 'permission' : 'read'
+        : undefined
+      if (statsResult.status === 'fulfilled') setStats(statsResult.value)
+      else if (issue === 'permission') setStats(undefined)
+      setStatsIssue(issue)
+      setLastSync(Date.now())
+      setAccessDenied(false)
+      setConnection(undefined)
+      setMode('ready')
+      return issue ?? 'complete'
+    }).finally(() => { if (loadInFlight.current === pending) loadInFlight.current = undefined })
+    loadInFlight.current = pending
+    return pending
+  }
+
+  function recover() {
+    void loadData().catch(() => { /* 当前连接状态由 loadData 更新。 */ })
+  }
+
+  function retryCachedUsage(trigger: HTMLButtonElement) {
+    const origin = page
+    if (document.activeElement !== trigger) { recover(); return }
+    void loadData().then(result => {
+      if (result === 'complete' && pageRef.current === origin &&
+        (document.activeElement === trigger || !trigger.isConnected && document.activeElement === document.body)) focusPageHeading()
+    }).catch(() => { /* 当前连接状态由 loadData 更新。 */ })
+  }
+
+  async function refresh() {
+    const source = document.activeElement
+    setNotice(undefined)
+    try {
+      const result = await loadData()
+      if (result === 'complete') setNotice({ message: t('atlas.refreshed'), refreshSuccess: true, source })
+    } catch { /* 连接或权限状态会在画布中呈现。 */ }
+  }
+
+  function rememberScrollPosition() {
+    const key = visibleScrollKey.current
+    if (key !== undefined) scrollPositions.current.set(key, window.scrollY)
+  }
+
+  function navigate(next: Page) {
+    if (!pageIds.includes(next)) return
+    if (location.hash !== pageHref(next)) {
+      rememberScrollPosition()
+      history.pushState(null, '', pageHref(next))
+      lastHash.current = location.hash
+    }
+    setRequestedPage(next)
+    setPermission(undefined)
+    setNotice(undefined)
+    setError('')
+  }
+
+  function backToPlugins() {
+    returningToPlugins.current = true
+    navigate('plugins')
+  }
+
+  function closeNotice() {
+    const source = notice?.source
+    if (source instanceof HTMLElement && source !== document.body && source.isConnected &&
+      source.getClientRects().length && !source.closest('[inert]')) source.focus()
+    else focusPageHeading()
+    setNotice(undefined)
+  }
+
+  function reportError(reason: unknown) {
+    setError(failureMessage(reason))
+  }
+
+  async function copy(value: string) {
+    const source = document.activeElement
+    try { await navigator.clipboard.writeText(value) }
+    catch { throw localizedFailure('atlas.clipboardUnavailable') }
+    setNotice({ message: t('notice.copied'), source })
+  }
+
+  async function logout(reason = t('notice.signedOut')) {
+    await management('/logout', {})
+    enterLogin(reason)
+  }
+
+  function switchLogin() {
+    void logout(t('atlas.loginOwner')).catch(reportError)
+  }
+
+  const host = useMemo<Host>(() => ({
+    navigate, refresh: loadData, copy, logout,
+    getApiKey: async () => (await management<{ key: string }>('/key')).key,
+    rotateKey: async () => (await management<{ key: string }>('/key/rotate', { confirm: true })).key,
+    error: reportError,
+    testModel: (model, signal) => management('/models/test', { model }, signal, { timeoutMs: 330000 }),
+    refreshModels: async (probe, signal) => {
+      await management('/models/refresh', { probe }, signal, { timeoutMs: 300000 })
+      if (!signal.aborted) await loadData()
+    },
+    saveSettings: async (settings: Partial<ServiceSettings>) => {
+      const value = await management<{ settings: ServiceSettings }>('/settings', settings)
+      settingsRevision.current++
+      setSummary(previous => previous ? { ...previous, settings: value.settings } : previous)
+      return value.settings
+    },
+    clearLaneExits: async () => Number((await management<{ exits: number }>('/lane/clear', {}))?.exits) || 0,
+    request: (path, body, timeoutMs) => management(path, body, undefined, { timeoutMs }),
+  }), [pageIds])
+
+  useEffect(() => {
+    function onAccessFailure(event: Event) {
+      const { status, path, method, operation } = (event as CustomEvent<{
+        status: number; path: string; method: string; operation?: string
+      }>).detail
+      if (status === 401) enterLogin(authenticated.current ? t('err.sessionExpired') : '')
+      else if (permissionMatches(pageRef.current, path, method, operation)) setPermission(pageRef.current)
+    }
+    function onHashChange() {
+      if (lastHash.current !== location.hash) {
+        // popstate/hashchange can arrive before the last scroll event, and can both fire for one change.
+        rememberScrollPosition()
+        lastHash.current = location.hash
+      }
+      setRequestedPage(hashPage(location.hash))
+      setPermission(undefined)
+      setNotice(undefined)
+      setError('')
+    }
+    window.addEventListener('ofm:access-failure', onAccessFailure)
+    window.addEventListener('hashchange', onHashChange)
+    window.addEventListener('popstate', onHashChange)
+    const previousScrollRestoration = history.scrollRestoration
+    history.scrollRestoration = 'manual'
+    return () => {
+      window.removeEventListener('ofm:access-failure', onAccessFailure)
+      window.removeEventListener('hashchange', onHashChange)
+      window.removeEventListener('popstate', onHashChange)
+      history.scrollRestoration = previousScrollRestoration
+    }
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.hash.slice(1))
+    if (!params.has('login')) { recover(); return }
+    const bootstrapToken = params.get('login')
+    history.replaceState(null, '', location.pathname + location.search)
+    void management('/session', { bootstrapToken }, undefined, { signOutOn401: false }).then(() => {
+      advanceSession()
+      recover()
+    }).catch(reason => {
+      if (statusOf(reason) === 401) enterLogin(failureMessage(reason))
+      else {
+        const forbidden = statusOf(reason) === 403
+        setAccessDenied(forbidden)
+        if (!forbidden) setConnection(connectionFailure(reason))
+        setMode('disconnected')
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    if (mode !== 'ready') return
+    setVisited(previous => previous.includes(page) ? previous : [...previous, page])
+    if (location.hash && !missingPlugin && !pageIds.includes(requestedPage ?? '')) {
+      history.replaceState(null, '', pageHref('overview'))
+      lastHash.current = location.hash
+      setRequestedPage('overview')
+    }
+  }, [mode, page, pageIds, requestedPage, missingPlugin])
+
+  useLayoutEffect(() => {
+    if (mode !== 'ready') return
+    const scrollKey = missingPlugin ? requestedPage! : page
+    visibleScrollKey.current = scrollKey
+    const restore = scrollPositions.current.get(scrollKey) ?? 0
+    if (window.scrollY !== restore) window.scrollTo({ top: restore, behavior: 'instant' })
+    const remember = () => scrollPositions.current.set(scrollKey, window.scrollY)
+    window.addEventListener('scroll', remember, { passive: true })
+    return () => window.removeEventListener('scroll', remember)
+  }, [mode, page, missingPlugin, requestedPage])
+
+  useLayoutEffect(() => {
+    if (connection !== undefined || !recoveryFocus.current) return
+    recoveryFocus.current = false
+    document.querySelector<HTMLElement>('.atlas-search-button')?.focus({ preventScroll: true })
+  }, [connection])
+
+  useLayoutEffect(() => {
+    if (!returningToPlugins.current || mode !== 'ready' || page !== 'plugins' || missingPlugin) return
+    returningToPlugins.current = false
+    focusPageHeading()
+  }, [mode, page, missingPlugin])
+
+  useEffect(() => {
+    if (mode === 'login') return
+    const offline = () => setConnection('offline')
+    window.addEventListener('online', recover)
+    window.addEventListener('offline', offline)
+    const timer = mode === 'ready' || mode === 'disconnected'
+      ? window.setInterval(() => { if (!document.hidden) recover() }, 15000) : undefined
+    return () => {
+      window.removeEventListener('online', recover)
+      window.removeEventListener('offline', offline)
+      if (timer !== undefined) window.clearInterval(timer)
+    }
+  }, [mode])
+
+  useEffect(() => {
+    if (mode !== 'ready' || page !== 'overview' || modelsVisited || modelsPrepared
+      || typeof window.requestIdleCallback !== 'function') return
+    let active = true
+    let task = window.requestIdleCallback(() => {
+      void loadCachedPage('models').then(() => {
+        if (active) task = window.requestIdleCallback(() => startTransition(() => setModelsPrepared(true)))
+      }).catch(() => { /* 进入页面时仍可尝试按需加载。 */ })
+    })
+    return () => {
+      active = false
+      window.cancelIdleCallback(task)
+    }
+  }, [mode, page, modelsVisited, modelsPrepared])
+
   useEffect(() => {
     if (mode !== 'ready') return
     let alive = true
-    request<{ acknowledged?: boolean }>('/disclaimer')
-      .then(value => { if (alive) { setDisclaimer(value); if (value.acknowledged !== true) setDisclaimerOpen(true) } })
-      .catch(() => { if (alive) setDisclaimer({ acknowledged: true }) })
+    void management<{ acknowledged?: boolean }>('/disclaimer').then(value => {
+      if (alive && value.acknowledged !== true) {
+        disclaimerReturnFocus.current = undefined
+        setDisclaimerOpen(true)
+      }
+    }).catch(() => {})
     return () => { alive = false }
   }, [mode])
-  const content: ReactNode = snapshot && pluginPage ? <PluginPage page={pluginPage} onNotice={setNotice} /> : snapshot && page === 'native' ? <NativeAccounts host={host} /> : snapshot && page === 'plugins' ? <Plugins summary={snapshot.summary} host={host} active /> : snapshot && page === 'updates' ? <DesktopUpdate /> : snapshot && page === 'routing' ? <Routing active host={host} /> : snapshot && page === 'workspace' ? <Workspace active /> : snapshot && page === 'library' ? <Library active /> : snapshot && page === 'agents' ? <Agents summary={snapshot.summary} active host={host} /> : snapshot && page === 'providers' ? <Providers active host={host} /> : snapshot && page === 'feedback' && FEEDBACK_ENABLED ? <Feedback version={snapshot.summary.version} active /> : snapshot && page === 'sponsor' ? <SponsorPage /> : snapshot && page === 'overview' ? <Overview {...snapshot} host={host} /> : snapshot && page === 'connection' ? <Connection summary={snapshot.summary} host={host} active /> : snapshot && (page === 'channels' || page === 'eac') ? <ChannelMount key={page} kind={page} summary={{ ...snapshot.summary, reload: () => { void loadData() } }} /> : null
+
   if (mode === 'loading') return <LoadingScreen />
-  if (mode === 'login') return <LoginScreen request={async (...args) => { const result = await request(...args); if (args[0] === '/session') await loadData(); return result }} />
-  return <div id="app" className="app-shell"><aside className="sidebar"><Sidebar page={page} summary={snapshot?.summary} host={host} pluginPages={pluginPages} onDisclaimer={() => setDisclaimerOpen(true)} /></aside><main><header className="topbar"><Topbar page={page} summary={snapshot?.summary} pluginPages={pluginPages} /></header>{snapshot?.summary.networkMode === 'fixture' && <div className="notice test-mode-notice notice-enter" role="alert">{t('notice.fixtureMode')}</div>}{notice && <div className="notice notice-enter" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>{t('action.close')}</button></div>}{error && <div className="notice error-notice notice-enter" role="alert"><AlertCircle size={16} /><span>{error}</span><button className="text-button" onClick={() => { setError(''); void loadData() }}>{t('action.retry')}</button></div>}<section className="page"><div className="page-stage" key={page}>{content}</div>{snapshot && (['models', 'usage', 'settings'] as const).filter(name => visited.includes(name)).map(name => <div key={name} hidden={page !== name}><LazyPage name={name} snapshot={snapshot} host={host} active={page === name} /></div>)}</section><footer>OUR FREE MODEL <span>·</span> {t('footer.note')}</footer></main><SponsorNotice targetId="ofm-sponsor-menu-desktop" placement="side" /><DisclaimerDialog open={disclaimerOpen} onClose={() => { setDisclaimerOpen(false); setDisclaimer(current => current ? { ...current, acknowledged: true } : current) }} /></div>
+  if (mode === 'login') return <LoginScreen reason={loginReason} getError={failureMessage}
+    onTerminal={() => management('/login/terminal', {}, undefined, { timeoutMs: 15000, signOutOn401: false })}
+    onLogin={async key => {
+      await management('/session', { key }, undefined, { signOutOn401: false })
+      advanceSession()
+      setLoginReason('')
+      setMode('loading')
+      recover()
+    }} />
+  if (mode === 'disconnected' || !summary) {
+    const unavailable = connection ?? 'unreachable'
+    const unavailableKind = unavailable === 'local' ? 'local' : unavailable === 'remote' ? 'remote' : 'offline'
+    return <AccessLayout>{accessDenied
+      ? <PageState kind="permission" context={t('atlas.accessContext')} title={t('atlas.permission')} detail={t('atlas.bootPermissionDetail')} focus
+        actions={<>
+          <Button onClick={() => enterLogin(t('atlas.loginOwner'))}>{t('atlas.switchLogin')}</Button>
+          <Button variant="outline" onClick={() => { setMode('loading'); recover() }}>{t('atlas.checkPermission')}</Button>
+        </>} />
+      : <PageState kind={unavailableKind} context={t('atlas.accessContext')} title={t('atlas.state.' + unavailable)} detail={t('atlas.detail.' + unavailable)}
+        actions={<Button onClick={() => { setMode('loading'); recover() }}>{t('atlas.reconnect')}</Button>} />}</AccessLayout>
+  }
+
+  const pluginPage = !missingPlugin && !isCorePage(page) && pluginPages.find(entry => entry.id === page)
+  const statsPage = page === 'overview' || page === 'usage'
+  const usageUnavailable = page === 'usage' && !stats
+  const blockedPage = missingPlugin || permission === page || usageUnavailable
+  const statsPermission = statsIssue === 'permission'
+  const statsStale = Boolean(statsIssue || connection)
+  const cachedUsageNotice = statsIssue === 'read' && stats && statsPage && !connection ? t('atlas.statsCached') : undefined
+  let content: ReactNode
+  if (missingPlugin) content = <PageState kind="empty" context={t('nav.plugins')} title={t('atlas.pluginGone')} detail={t('atlas.pluginGoneDetail')} focus
+    actions={<Button onClick={backToPlugins}>{t('atlas.backPlugins')}</Button>} />
+  else if (permission === page) content = <PageState kind="permission" context={pageLabel(navigation, page)} title={t('atlas.permission')} detail={t('atlas.permissionDetail')} focus
+    actions={<><Button onClick={switchLogin}>{t('atlas.switchLogin')}</Button><Button variant="ghost" onClick={() => navigate('overview')}>{t('atlas.backOverview')}</Button></>} />
+  else if (usageUnavailable) content = <PageState kind={statsPermission ? 'permission' : 'error'}
+    context={t('nav.usage')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
+    detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
+    actions={<><Button onClick={recover}>{t('action.retry')}</Button>
+      {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
+  else if (pluginPage) content = <PluginPage key={page} page={pluginPage} onNotice={message => setNotice({ message })} onBack={backToPlugins} />
+  else switch (page) {
+    case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission} paused={!connection && summary.settings.enabled === false} host={host}
+      onRetryUsage={recover} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
+    case 'native': content = <NativeAccounts host={host} />; break
+    case 'plugins': content = <Plugins summary={summary} host={host} active />; break
+    case 'updates': content = <DesktopUpdate />; break
+    case 'routing': content = <Routing active host={host} />; break
+    case 'workspace': content = <Workspace active />; break
+    case 'library': content = <Library active />; break
+    case 'agents': content = <Agents summary={summary} active host={host} />; break
+    case 'providers': content = <Providers active host={host} />; break
+    case 'feedback': if (FEEDBACK_ENABLED) content = <Feedback version={summary.version} active />; break
+    case 'sponsor': content = <SponsorPage />; break
+    case 'connection': content = <Connection summary={summary} host={host} active />; break
+    case 'channels':
+    case 'eac': content = <ChannelMount key={page} kind={page} summary={{ ...summary, reload: recover }} />; break
+  }
+
+  const service = connection ?? (summary.settings.enabled === false ? 'paused' : 'online')
+  const networkNotice = connection ? t('atlas.state.' + connection) : ''
+  const syncNote = lastSync === undefined ? undefined : t.format('atlas.syncAt', {
+    time: new Intl.DateTimeFormat(numLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(lastSync),
+  })
+
+  const visibleNotice = missingPlugin && notice?.refreshSuccess ? undefined : notice
+
+  return <AppShell page={page} summary={summary} navigation={navigation} service={service}
+    onNavigate={navigate} onDisclaimer={returnFocus => {
+      disclaimerReturnFocus.current = returnFocus
+      setDisclaimerOpen(true)
+    }}
+    onLogout={() => logout().catch(reportError)}
+    onRefresh={() => void refresh()}
+    onCopy={() => void copy(`${summary.baseUrl}/v1`).catch(reportError)}>
+    <LiveRegion notice={visibleNotice?.message ?? cachedUsageNotice} alert={error || networkNotice} />
+    <div className="page">
+      {visibleNotice && <Toast message={visibleNotice.message} tone={visibleNotice.tone} onClose={closeNotice} />}
+      {connection && <InlineNotice tone="warning" className="atlas-connection-notice"
+        onFocusCapture={() => { recoveryFocus.current = true }}
+        onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) recoveryFocus.current = false }}
+        actions={<Button variant="ghost" busy={reconnecting} onClick={() => {
+          setReconnecting(true)
+          void loadData().catch(() => {}).finally(() => setReconnecting(false))
+        }}>{t('atlas.reconnect')}</Button>}>
+        <strong>{networkNotice}</strong><p>{syncNote ?? t('atlas.detail.' + connection)}</p>
+      </InlineNotice>}
+      {summary.networkMode === 'fixture' && <InlineNotice className="test-mode-notice">{t('notice.fixtureMode')}</InlineNotice>}
+      {error && <InlineNotice tone="error" className="error-notice"
+        actions={<Button variant="ghost" onClick={() => setError('')}>{t('action.close')}</Button>}>{error}</InlineNotice>}
+      {cachedUsageNotice && <InlineNotice tone="warning"
+        actions={<Button variant="ghost" onClick={event => retryCachedUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
+      {content && <div className="page-stage" key={missingPlugin ? requestedPage : page}>{content}</div>}
+      {CACHED_PAGES.map(name => {
+        const active = name === page && !blockedPage
+        const preparing = name === 'models' && modelsPrepared && !modelsVisited && !active
+        if (!active && !preparing && (!visited.includes(name) || name === 'usage' && !stats)) return null
+        return <LazyPage key={name} name={name} summary={summary} stats={stats} host={host} active={active} statsStale={statsStale} preparing={preparing} />
+      })}
+    </div>
+    <SponsorNotice />
+    <DisclaimerDialog open={disclaimerOpen} onClose={() => setDisclaimerOpen(false)}
+      restoreFocus={() => disclaimerReturnFocus.current?.() ?? document.getElementById('main-content')} />
+  </AppShell>
 }
+
 createRoot(document.getElementById('root')!).render(<App />)

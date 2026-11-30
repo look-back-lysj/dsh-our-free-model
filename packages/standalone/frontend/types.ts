@@ -240,9 +240,11 @@ export interface UsageModel {
   tps?: number | null
 }
 export interface Snapshot { summary: Summary; stats: Stats }
+export type StatsIssue = 'read' | 'permission'
+export type RefreshOutcome = 'complete' | StatsIssue
 export interface Host {
   navigate(page: Page): void
-  refresh(): Promise<void>
+  refresh(): Promise<RefreshOutcome | undefined>
   copy(value: string): Promise<void>
   getApiKey(): Promise<string>
   rotateKey(): Promise<string>

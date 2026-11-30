@@ -25,6 +25,16 @@ const fixtureFetch = async (url) => {
     { ...release('9.0.0'), prerelease: true }, release('2.7.3'), release('2.7.1'),
   ]))
   if (url.endsWith('/SHA256SUMS')) return new Response(`${mode === 'bad-hash' ? '0'.repeat(64) : sha}  Our.Free.Model_2.7.3_x64-setup.exe\n`)
+  if (mode === 'interrupted') {
+    let sent = false
+    return new Response(new ReadableStream({
+      pull(controller) {
+        if (sent) controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }))
+        else { controller.enqueue(bytes.subarray(0, 4)); sent = true }
+      },
+    }))
+  }
+  if (mode === 'unknown') throw new Error('internal fixture failure with raw details')
   return new Response(mode === 'oversize' ? Buffer.concat([bytes, Buffer.from('多余')]) : bytes,
     { headers: mode === 'wrong-size-header' ? { 'content-length': '99999' } : {} })
 }
@@ -88,6 +98,33 @@ try {
   await check('网络失败显示错误且允许重新检查恢复', async () => {
     const updater = manager('recovery'); mode = 'network'; updater.check(); assert.equal((await updater.settled()).phase, 'error')
     mode = 'ok'; assert.equal((await runCheck(updater)).available, true)
+  })
+  await check('下载断流与未知故障提供中文恢复提示，可以重新下载', async () => {
+    const updater = manager('interrupted')
+    await runCheck(updater)
+    for (const [failure, code, message] of [
+      ['interrupted', 'UPDATE_CONNECTION_INTERRUPTED', /更新连接中断.*重试下载/],
+      ['unknown', 'UPDATE_FAILED', /未知问题.*重新检查更新/],
+    ]) {
+      mode = failure
+      const start = updater.download()
+      assert.equal(start.phase, 'downloading')
+      assert.equal(start.total, 0, '每次下载开始时重新等待总量')
+      assert.equal(start.errorCode, undefined)
+      const state = await updater.settled()
+      assert.equal(state.phase, 'error')
+      assert.equal(state.errorCode, code)
+      assert.match(state.error, message)
+      assert.doesNotMatch(state.error, /terminated|internal fixture failure/)
+      const directory = path.join(scratch, 'interrupted/desktop-updates')
+      assert.equal(fs.existsSync(path.join(directory, 'ready.json')), false)
+      assert.equal(fs.readdirSync(directory).some(name => name.endsWith('.part')), false)
+    }
+    mode = 'ok'
+    updater.download()
+    const ready = await updater.settled()
+    assert.equal(ready.phase, 'ready')
+    assert.equal(ready.errorCode, undefined)
   })
   await check('实际管理接口要求私有会话与同源，且不提供 HTTP 安装入口', async () => {
     const savedFetch = globalThis.fetch

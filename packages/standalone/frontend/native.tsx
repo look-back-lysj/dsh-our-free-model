@@ -485,7 +485,7 @@ export function NativeAccounts({ host }: { host: Host }) {
       accountFilterRef.current?.focus({ preventScroll: true })
     }
   }, [selectedAccount])
-  return <div className="native-page" data-testid="native-accounts"><header className="dashboard-heading"><div><div className="heading-eyebrow">WORKSPACE / NATIVE ACCOUNTS</div><h1>{text('原生账户与模型', 'Native accounts and models')}</h1><p>{text('通过 OFM 原生宿主管理登录、账户、模型与渠道操作。', 'Manage sign-in, accounts, models and channel actions through the OFM native host.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={15} />{text('刷新', 'Refresh')}</Button></header>
+  return <div className="native-page" data-testid="native-accounts"><header className="dashboard-heading"><div><div className="heading-eyebrow">{text('连接', 'Connection')}</div><h1>{text('原生账户与模型', 'Native accounts and models')}</h1><p>{text('通过 OFM 原生宿主管理登录、账户、模型与渠道操作。', 'Manage sign-in, accounts, models and channel actions through the OFM native host.')}</p></div><Button variant="outline" disabled={loading} onClick={() => void reload()}><RefreshCw size={15} />{text('刷新', 'Refresh')}</Button></header>
     {error && <Card className="native-error" role="alert"><CircleAlert size={17} /><div>{error}<p>{text('若原生宿主尚未启用，请使用已启用原生渠道的产品入口。', 'If the native host is not enabled, use a product entry with native channels enabled.')}</p></div></Card>}
     {loading && channels.length === 0 && <p role="status">{text('正在读取原生渠道…', 'Loading native channels…')}</p>}
     {!loading && !error && channels.length === 0 && <Card><p>{text('尚无已安装的原生渠道。', 'No native channels are installed.')}</p><Button onClick={() => host.navigate('plugins')}>{text('打开扩展市场', 'Open extension marketplace')}</Button></Card>}

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search, RotateCcw, X } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
 import { t, numLocale } from './i18n.mjs'
-import { useCountUp } from './motion/hooks'
 import { usageDays, usageModels } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
 import './usage.css'
@@ -12,17 +11,11 @@ const compact = (value: number) => value >= 1e6 ? `${Number((value / 1e6).toFixe
   : value >= 1e3 ? `${Number((value / 1e3).toFixed(1))}K` : number(value)
 const measured = (value?: number | null) => value != null && Number.isFinite(value) ? number(value) : '—'
 
-/**
- * 指标数字：滚动到位。
- * 用单独的组件是因为 useCountUp 是 hook —— 不能在 map 里调用。
- * `format` 在每帧都会跑，所以这里只做格式化，不碰任何状态。
- */
 function MetricValue({ value, format }: { value: number; format(value: number): string }) {
-  const animated = useCountUp(value)
-  return <>{format(Math.round(animated))}</>
+  return <>{format(value)}</>
 }
 
-export function Usage({ stats, host, active }: { stats: Stats; host: Host; active: boolean }) {
+export function Usage({ stats, host, active, statsStale }: { stats: Stats; host: Host; active: boolean; statsStale: boolean }) {
   const [period, setPeriod] = useState(14)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('calls')
@@ -42,6 +35,7 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
     }
     return () => { generation.current++ }
   }, [active])
+  useEffect(() => { if (statsStale) setMessage('') }, [statsStale])
   const days: { day: string; total: number }[] = usageDays(stats.days, period)
   const windowTotal = days.reduce((sum, day) => sum + day.total, 0)
   const max = Math.max(1, ...days.map(day => day.total))
@@ -63,11 +57,11 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
     refreshingRef.current = true
     setRefreshing(true); setMessage(''); setError('')
     try {
-      await host.refresh()
-      if (isCurrent()) setMessage(t('use.updated'))
+      const result = await host.refresh()
+      if (isCurrent() && result === 'complete') setMessage(t('use.updated'))
     } catch (reason) {
       if (isCurrent()) setError(reason instanceof Error ? reason.name === 'TimeoutError' ? t('use.refreshTimeout')
-        : reason instanceof TypeError && /fetch/i.test(reason.message) ? t('use.unreachable')
+        : reason instanceof TypeError ? t('use.unreachable')
         : reason.message : t('use.refreshFailed'))
     } finally {
       if (isCurrent()) { refreshingRef.current = false; setRefreshing(false) }
@@ -75,13 +69,13 @@ export function Usage({ stats, host, active }: { stats: Stats; host: Host; activ
   }
   if (!active) return null
   return <div className="usage-browser" data-testid="usage-ready">
-    <header className="dashboard-heading"><div><div className="heading-eyebrow">WORKSPACE / USAGE</div>
+    <header className="dashboard-heading"><div><div className="heading-eyebrow">{t('atlas.observe')}</div>
       <h1>{t('use.heading')}</h1><p>{t('use.sub')}</p></div>
       <Button variant="outline" disabled={refreshing} onClick={() => { void refresh() }}>
         <RefreshCw size={15} className={refreshing ? 'spinning' : ''} />{refreshing ? t('use.updating') : t('use.update')}
       </Button>
     </header>
-    {message && <p className="usage-feedback" role="status">{message}</p>}
+    {message && !statsStale && <p className="usage-feedback" role="status">{message}</p>}
     {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
       <Button variant="ghost" aria-label={t('use.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
     <div className="usage-metrics">{metrics.map(metric => <Card className="ov-metric" key={metric.name}>

@@ -98,7 +98,6 @@
   background: var(--bg-4);
   cursor: pointer;
   position: relative;
-  transition: background-color var(--dur-base) var(--ease-out-expo), border-color var(--dur-base) ease;
 }
 .model-list-toolbar input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -109,7 +108,7 @@
   height: 13px;
   border-radius: 50%;
   background: var(--fg-2);
-  transition: transform var(--dur-base) var(--ease-spring), background-color var(--dur-base) ease;
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 .model-list-toolbar input[type="checkbox"][role="switch"]:checked {
   background: var(--accent);
@@ -333,7 +332,7 @@
   pointer-events: none;
 }
 
-.model-virtual-content { position: relative; width: 100%; }
+.model-virtual-content { position: relative; width: 100%; contain: strict; }
 
 .model-table-row {
   position: absolute;
@@ -341,11 +340,14 @@
   left: 0;
   right: 0;
   height: 112px;
+  contain: layout paint style;
   border-bottom: 1px solid var(--line-1);
   background: var(--bg-1);
-  transition: background-color var(--dur-fast) var(--ease-snap);
   min-width: 0;
 }
+.visibility-policy,
+.model-list-toolbar,
+.model-table { contain: layout style; }
 /* 悬停：整行提亮 + 左侧一道竖条滑入，比整行变色更克制 */
 .model-table-row::before {
   content: "";
@@ -446,19 +448,9 @@
 
 /* 复制成功：图标弹一下并转成对勾色 */
 .md-copy-done { color: var(--ok); }
-.md-copy-done svg { animation: md-copy-pop 380ms var(--ease-spring); }
-@keyframes md-copy-pop {
-  0% { transform: scale(.6); }
-  55% { transform: scale(1.22); }
-  100% { transform: scale(1); }
-}
 
 /* 测试中：按钮持续呼吸，表示"正在等上游" */
-.md-testing { border-color: var(--line-3); animation: md-test-breathe 2s var(--ease-out-expo) infinite; }
-@keyframes md-test-breathe {
-  0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
-  50% { box-shadow: 0 0 0 4px transparent; }
-}
+.md-testing { border-color: var(--line-3); }
 
 /* ── 空态 ─────────────────────────────────────────────────────────────────── */
 .model-empty {
@@ -475,7 +467,7 @@
   text-align: center;
   color: var(--fg-2);
 }
-.model-empty > svg { color: var(--fg-3); animation: m-pulse 4s var(--ease-out-expo) infinite; }
+.model-empty > svg { color: var(--fg-3); }
 .model-empty h2 { font-size: 13.5px; color: var(--fg-0); }
 .model-empty p { font-size: 11.5px; max-width: 34ch; }
 .model-empty .ui-button { margin-top: 4px; }

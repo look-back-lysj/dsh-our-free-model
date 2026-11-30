@@ -12,7 +12,7 @@
 /* ── 路由组行 ─────────────────────────────────────────────────────────────── */
 .rt-group-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) minmax(130px, 190px) 34px 70px;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(130px, 190px) var(--s-7) 70px;
   align-items: center;
   gap: 16px;
   padding: 15px 18px 8px;
@@ -84,10 +84,23 @@
 
 /* ── 编辑器 ───────────────────────────────────────────────────────────────── */
 .rt-editor { gap: 16px; }
+.rt-editor-scroll { display: contents; }
 .rt-settings {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(100px, .6fr);
   gap: 12px;
+}
+.rt-settings > label {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  color: var(--fg-1);
+  font: var(--type-label);
+}
+.rt-settings > label > .ui-input {
+  inline-size: 100%;
+  border: var(--hairline) solid var(--control-line);
+  background: var(--bg-1);
 }
 .rt-enabled {
   grid-column: 1 / -1;
@@ -181,7 +194,17 @@
 /* 候选列表 */
 .rt-picker-filters { display: flex; flex-direction: column; gap: 7px; margin-bottom: 6px; }
 .rt-picker-filters .wb-search { width: 100%; max-width: 100%; }
-.rt-picker-filters > select { align-self: flex-start; max-width: 100%; font-size: 11px; }
+.rt-picker-filters .wb-search {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: var(--target);
+  padding-inline: var(--s-3);
+}
+.rt-picker-filters .wb-search > svg { flex: none; }
+.rt-picker-filters .wb-search > input { min-height: calc(var(--target) - 2px); height: auto; }
+.rt-picker-filters .wb-search:has(> input:focus-visible) { outline: var(--focus-size) solid var(--focus-ring); outline-offset: var(--focus-offset); }
+.rt-picker-filters .wb-search > input:focus-visible { outline: none; }
+.rt-picker-filters > .ui-select-frame { align-self: flex-start; max-width: 100%; }
 .rt-picker-list { max-height: 250px; overflow-y: auto; overscroll-behavior: contain; }
 .rt-picker-row {
   display: grid;
@@ -191,7 +214,6 @@
   padding: 8px 6px;
   margin: 0 -6px;
   border-radius: var(--r-sm);
-  transition: background-color var(--dur-fast) ease;
 }
 .rt-picker-row:hover { background: var(--bg-2); }
 .rt-picker-row .rt-model-name > strong { font-size: 11.5px; }
@@ -241,10 +263,10 @@
 
 /* ── 响应式 ───────────────────────────────────────────────────────────────── */
 @media (max-width: 800px) {
-  .rt-group-row { grid-template-columns: 30px minmax(0, 1fr) 32px 68px; gap: 10px; }
+  .rt-group-row { grid-template-columns: 30px minmax(0, 1fr) var(--s-7) 68px; gap: 10px; }
   .rt-group-row > .wb-app-icon { grid-row: 1 / 3; }
   .rt-group-strategy { grid-column: 2; grid-row: 2; }
-  .rt-group-row > .ui-switch { grid-column: 3; grid-row: 1 / 3; }
+  .rt-group-row > .ui-switch { grid-column: 3; grid-row: 1 / 3; justify-self: center; }
   .rt-group-actions { grid-column: 4; grid-row: 1 / 3; }
   .rt-group-members { padding-left: 58px; }
   .rt-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -263,10 +285,38 @@
   .rt-capacity { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
 
+@media (max-width: 719px) {
+  .atlas-detail-sheet:has(.rt-editor) { overflow: hidden; }
+  .atlas-detail-sheet:has(.rt-editor) .atlas-modal-surface {
+    display: flex;
+    flex-direction: column;
+    max-block-size: min(var(--sheet-height), var(--visual-height, 100dvh));
+  }
+  .atlas-detail-sheet:has(.rt-editor) .atlas-modal-heading { position: static; flex: none; }
+  .wb-form.rt-editor { padding: 0; gap: 0; min-block-size: 0; }
+  .rt-editor-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--s-2);
+  }
+  .rt-editor .wb-form-actions {
+    position: static;
+    flex: none;
+    margin: 0;
+    padding: var(--s-2) 18px;
+    border-block-start: var(--hairline) solid var(--line-1);
+    box-shadow: none;
+  }
+}
+
 @media (max-width: 430px) {
   .rt-group-row { grid-template-columns: 26px minmax(0, 1fr) 32px; gap: 8px; padding: 13px 12px 8px; }
   .rt-group-row > .wb-app-icon { grid-row: 1 / 3; width: 26px; height: 28px; }
-  .rt-group-row > .ui-switch { grid-column: 3; grid-row: 1 / 3; }
+  .rt-group-row > .ui-switch { grid-column: 3; grid-row: 1 / 3; justify-self: center; }
   .rt-group-actions { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
   .rt-group-members { padding: 0 12px 12px; }
   .rt-settings { grid-template-columns: minmax(0, 1fr); }
@@ -279,3 +329,12 @@
 @media (prefers-reduced-motion: reduce) {
   .rt-picker-row { transition: none !important; }
 }
+
+/* 路由详情沿用共享检查器的控件和字阶，列表保持原有数据布局。 */
+.atlas-detail-sheet .rt-editor :is(input, .ui-select) { min-height: var(--target); font: var(--type-body); }
+.atlas-detail-sheet .atlas-modal-surface { contain: layout style; }
+.rt-list { contain: layout style; }
+.atlas-detail-sheet .rt-settings label, .atlas-detail-sheet .rt-enabled { color: var(--fg-1); font: var(--type-compact); }
+.atlas-detail-sheet .rt-section-heading > h3 { font: var(--type-h3); }
+.atlas-detail-sheet .rt-strategy-description { font: var(--type-compact); }
+.atlas-detail-sheet .rt-section-heading > span { font: var(--type-label); font-variant-numeric: tabular-nums; color: var(--fg-2); }

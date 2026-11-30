@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, elementScroll, observeElementRect, useVirtualizer, type Range, type Virtualizer } from '@tanstack/react-virtual'
 import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
 import { providers } from 'ofm-provider-list'
 import { Badge, Button, Input } from './components/ui'
@@ -25,10 +25,24 @@ const capacity = (value?: number) => value && Number.isFinite(value) && value > 
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
 const emptyPolicy: VisibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 const initialFilters = { search: '', channel: 'all', capability: 'all', availability: 'all', access: 'all' }
+// 行高固定（含边框）；首次渲染直接使用 CSS 滚动区的高度上限，无须同步测量。
+const MODEL_ROW_HEIGHT = 112
+const estimateRow = () => MODEL_ROW_HEIGHT
+const observeModelViewport: typeof observeElementRect<HTMLDivElement> = (instance, update) => {
+  const element = instance.scrollElement
+  if (!element) return
+  if (typeof ResizeObserver !== 'function') return observeElementRect(instance, update)
+  const observer = new ResizeObserver(([entry]) => {
+    const box = entry?.borderBoxSize[0]
+    if (box) update({ width: Math.round(box.inlineSize), height: Math.round(box.blockSize) })
+  })
+  observer.observe(element, { box: 'border-box' })
+  return () => observer.disconnect()
+}
 type Operation = 'refresh' | 'probe' | 'test'
 type TestState = { model: Model; state: 'pending' | 'success' | 'error' | 'cancelled'; result?: ModelTestResult; error?: string }
 
-export function Models({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
+export function Models({ summary, host, active, preparing }: { summary: Summary; host: Host; active: boolean; preparing?: boolean }) {
   const visibility = visibilityCopy(document.documentElement.lang)
   const [filters, setFilters] = useState(initialFilters)
   const [operation, setOperation] = useState<Operation>()
@@ -40,6 +54,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
   const [visibilitySaving, setVisibilitySaving] = useState(false)
   const visibilityPending = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const initializedScroller = useRef<HTMLDivElement | null>(null)
   const pending = useRef<AbortController | undefined>(undefined)
   const activeRef = useRef(active)
   activeRef.current = active
@@ -61,9 +76,20 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     const visible = defaultRangeExtractor(range)
     return focusedIndex >= 0 ? [...new Set([...visible, focusedIndex])].sort((a, b) => a - b) : visible
   }, [focusedIndex])
+  const scrollToOffset = useCallback((offset: number, options: { adjustments?: number; behavior?: ScrollBehavior },
+    instance: Virtualizer<HTMLDivElement, Element>) => {
+    if (initializedScroller.current !== instance.scrollElement) {
+      initializedScroller.current = instance.scrollElement
+      // 新节点天然位于顶部；此时调用 scrollTo 会强制计算整个新页面的布局。
+      if (offset === 0 && !options.adjustments) return
+    }
+    elementScroll(offset, options, instance)
+  }, [])
   const virtual = useVirtualizer({
     count: models.length, getScrollElement: () => scrollRef.current,
-    estimateSize: () => 112, overscan: 5, enabled: active,
+    estimateSize: estimateRow, overscan: 2, enabled: active,
+    initialRect: { width: 0, height: Math.min(models.length * MODEL_ROW_HEIGHT, 560, window.innerHeight * .7) },
+    observeElementRect: observeModelViewport, scrollToFn: scrollToOffset,
     getItemKey: index => models[index].id, rangeExtractor,
   })
   const changeFilters = (patch: Partial<typeof initialFilters>) => {
@@ -81,12 +107,6 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     }
     return () => { pending.current?.abort(); pending.current = undefined }
   }, [active])
-  useEffect(() => {
-    if (active && scrollRef.current) {
-      const max = Math.max(0, virtual.getTotalSize() - scrollRef.current.clientHeight)
-      if (scrollRef.current.scrollTop > max) scrollRef.current.scrollTop = max
-    }
-  }, [models.length, active, virtual])
 
   const run = async (kind: Operation, model?: Model) => {
     if (pending.current || !activeRef.current) return
@@ -249,12 +269,12 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
     void saveVisibility({ hiddenModelIds: ids.includes(model.id) ? ids : [...ids, model.id] })
   }
 
-  if (!active) return null
+  if (!active && !preparing) return null
   const filtered = Object.entries(filters).some(([key, value]) => value !== initialFilters[key as keyof typeof initialFilters])
   const routable = summary.catalog.filter(model => model.routable).length
   return <div className="model-browser" data-testid="models-ready">
-    <header className="dashboard-heading">
-      <div><div className="heading-eyebrow">WORKSPACE / MODELS</div><h1>{t('mdl.heading')}</h1>
+    <header className="dashboard-heading" hidden={preparing}>
+      <div><div className="heading-eyebrow">{t('atlas.catalog')}</div><h1>{t('mdl.heading')}</h1>
         <p>{t.format('mdl.countLine', { total: number(summary.catalog.length), routable: number(routable) })}</p></div>
       <div className="actions">
         <Button variant="outline" disabled={!!operation} onClick={() => { void run('refresh') }}>
@@ -372,7 +392,7 @@ export function Models({ summary, host, active }: { summary: Summary; host: Host
                     : model.hiddenByUser ? visibility.hidden : ''
             const disabledReason = !summary.settings.enabled ? t('mdl.pausedReason') : !model.routable && !hiddenForDisplay ? t('mdl.notPublicReason') : operation ? t('mdl.waitReason') : ''
             return <div role="row" aria-rowindex={item.index + 2} key={item.key} data-index={item.index} data-model-id={model.id}
-              className="model-table-row" ref={virtual.measureElement} style={{ transform: `translateY(${item.start}px)` }}
+              className="model-table-row" style={{ transform: `translateY(${item.start}px)` }}
               onFocusCapture={() => setFocusedId(model.id)} onBlurCapture={event => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
               }}>

@@ -67,7 +67,7 @@
   font-size: 11px;
   color: var(--fg-2);
 }
-.fb-code p svg { animation: m-spin 1.6s linear infinite; }
+.fb-code p svg { animation: m-spin var(--dur-spin) linear infinite; }
 
 /* ── 表单 ────────────────────────────────────────────────────────────────── */
 .fb-form {
@@ -139,7 +139,6 @@
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-snap), color var(--dur-fast) var(--ease-snap);
 }
 .fb-form .wb-segments button[aria-pressed="true"] { background: var(--bg-1); color: var(--fg-0); box-shadow: var(--shadow-xs); }
 .fb-form .wb-segments button:hover:not([aria-pressed="true"]) { color: var(--fg-1); }

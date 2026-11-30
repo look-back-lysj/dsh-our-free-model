@@ -62,8 +62,19 @@
   border-bottom: 1px solid var(--line-1);
 }
 .settings-field:last-child { border-bottom: 0; padding-bottom: 0; }
-.settings-field > span,
+.settings-field.settings-field-stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--s-2);
+}
+.settings-field > span:not(.ui-switch),
 .settings-field > label { min-width: 0; flex: 1; }
+.settings-field > .ui-switch {
+  inline-size: var(--s-7);
+  min-inline-size: var(--s-7);
+  flex: 0 0 var(--s-7);
+}
 .settings-field strong { display: block; font-size: 12.5px; font-weight: 560; line-height: 1.45; color: var(--fg-0); }
 .settings-timing {
   display: inline-flex;
@@ -92,46 +103,9 @@
 }
 label.settings-field { cursor: pointer; }
 @media (hover: hover) {
-  label.settings-field { border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease-snap); }
+  label.settings-field { border-radius: var(--r-sm);  }
   label.settings-field:hover { background: var(--accent-soft); }
 }
-
-/* 原生 checkbox 做成开关外观，保留 checkbox 语义（测试按 name 查询） */
-.settings-toggle {
-  appearance: none;
-  position: relative;
-  width: 38px;
-  height: 21px;
-  flex: none;
-  padding: 0;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-pill);
-  background: var(--bg-4);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-base) var(--ease-out-expo),
-    border-color var(--dur-base) var(--ease-out-expo);
-}
-.settings-toggle::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--fg-2);
-  transition:
-    transform var(--dur-base) var(--ease-spring),
-    background-color var(--dur-base) var(--ease-out-expo);
-}
-.settings-toggle:hover:not(:disabled) { border-color: var(--line-3); }
-.settings-toggle:checked { background: var(--accent); border-color: transparent; }
-.settings-toggle:checked::after { background: var(--accent-ink); transform: translateX(17px); }
-.settings-toggle:active:not(:disabled)::after { transform: scaleX(1.12); }
-.settings-toggle:checked:active:not(:disabled)::after { transform: translateX(17px) scaleX(1.12); }
-.settings-toggle:disabled { opacity: .45; cursor: not-allowed; }
-.settings-fieldset:disabled .settings-toggle { cursor: progress; }
 
 .settings-number { width: 170px; flex: none; min-width: 0; }
 .settings-number input {
@@ -220,7 +194,6 @@ label.settings-field { cursor: pointer; }
   line-height: 1.5;
   color: var(--fg-2);
   overflow-wrap: anywhere;
-  transition: color var(--dur-base) var(--ease-out-expo);
 }
 .settings-status-dot {
   position: relative;
@@ -229,7 +202,6 @@ label.settings-field { cursor: pointer; }
   flex: none;
   border-radius: 50%;
   background: var(--fg-3);
-  transition: background-color var(--dur-base) var(--ease-out-expo), box-shadow var(--dur-base) var(--ease-out-expo);
 }
 .settings-status-dirty { color: var(--warn); }
 .settings-status-dirty .settings-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
@@ -309,14 +281,13 @@ label.settings-field { cursor: pointer; }
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);
   background: var(--bg-2);
-  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 .cx-field:hover { border-color: var(--line-3); }
 .cx-field:focus-within { border-color: var(--fg-2); box-shadow: 0 0 0 3px var(--accent-soft); }
 .cx-field > svg {
   flex: none;
   color: var(--fg-3);
-  transition: color var(--dur-fast) ease, transform var(--dur-base) var(--ease-spring);
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 .cx-field:focus-within > svg { color: var(--fg-1); transform: scale(1.12); }
 .cx-field input {
@@ -347,7 +318,6 @@ label.settings-field { cursor: pointer; }
   border-color: var(--ok-line) !important;
   background: var(--ok-soft) !important;
 }
-.cx-copied { animation: m-pop 300ms var(--ease-spring); }
 
 /* 快速开始：终端代码块。浅色下也是深底 —— 代码块在纸面上是"另一种材质" */
 .cx-code {
@@ -465,10 +435,7 @@ label.settings-field { cursor: pointer; }
 }
 .provider-card {
   min-width: 0;
-  transition:
-    border-color var(--dur-base) var(--ease-out-expo),
-    box-shadow var(--dur-base) var(--ease-out-expo),
-    transform var(--dur-base) var(--ease-spring);
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 .provider-card:hover { transform: translateY(-1px); box-shadow: var(--shadow-md); }
 .provider-card:focus-within { border-color: var(--line-3); }
@@ -560,10 +527,6 @@ label.settings-field { cursor: pointer; }
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
-  transition:
-    color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease;
 }
 .detail-provider-link:hover { color: var(--fg-0); background: var(--bg-2); }
 .detail-provider-link.active { border-left-color: var(--fg-0); color: var(--fg-0); font-weight: 560; }
@@ -593,10 +556,6 @@ label.settings-field { cursor: pointer; }
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition:
-    background-color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
 }
 .ofm_root .ofm_btn:hover:not(:disabled) { background: var(--bg-2); border-color: var(--line-3); color: var(--fg-0); }
 .ofm_root .ofm_btn:active:not(:disabled) { transform: scale(.97); }
@@ -621,7 +580,6 @@ label.settings-field { cursor: pointer; }
   margin-left: -8px;
   padding: 3px 8px;
   border-radius: var(--r-xs);
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 .ofm_root .ofm_foldtoggle:hover { background: var(--bg-2); color: var(--fg-0); }
 .ofm_root .ofm_foldtoggle svg { transition: transform var(--dur-base) var(--ease-spring); }
@@ -693,7 +651,6 @@ label.settings-field { cursor: pointer; }
 .desktop-update-progress progress::-webkit-progress-value {
   background: var(--fg-0);
   border-radius: inherit;
-  transition: width var(--dur-base) var(--ease-out-expo);
 }
 .desktop-update-progress progress::-moz-progress-bar { background: var(--fg-0); border-radius: inherit; }
 .desktop-update-notes {
@@ -744,12 +701,9 @@ label.settings-field { cursor: pointer; }
   .ofm_root .ofm_chanfold {
     animation: none !important;
   }
-  .settings-toggle::after,
   .cx-field > svg,
   .provider-manage svg,
   .cx-danger-btn svg { transition: none !important; }
-  .settings-toggle:active:not(:disabled)::after { transform: none !important; }
-  .settings-toggle:checked:active:not(:disabled)::after { transform: translateX(17px) !important; }
 }
 
 /* The free lane's exit pool. The textarea takes the full field width because an

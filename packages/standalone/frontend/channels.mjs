@@ -4,6 +4,8 @@ import { shared } from 'ofm-shared-client'
 import { ChannelBrowser } from './components/channel-browser'
 import { bindT, getLocale, providerText } from './i18n.mjs'
 import 'ofm-shared-styles.css'
+import { failureMessage, responseFailure } from './management'
+import { reportAccessFailure, sessionGeneration } from './session-events.mjs'
 
 const { EacAuth, useEacLogin, DICT, Tank, usePool, poolReading, capacityText, CHANNEL_PROVIDERS, LedgerPage, LogsPage } = shared
 const h = React.createElement
@@ -14,14 +16,21 @@ const ctx = {
   connection: { rpc: {
     async call(_base, _method, payload, signal) {
       const lifetime = requestLifetime.signal
+      const epoch = sessionGeneration()
       const response = await fetch('/api/management/channels/rpc', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-ofm-lang': getLocale() },
         body: JSON.stringify(payload), signal: AbortSignal.any([signal, lifetime]), credentials: 'same-origin',
-      })
-      const result = await response.json()
+      }).catch(error => { throw new Error(failureMessage(error)) })
+      const result = await response.json().catch(() => undefined)
       lifetime.throwIfAborted()
-      if (response.status === 401) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
-      if (!response.ok) throw new Error(result.error ?? t('ct.rpcError'))
+      if (epoch !== sessionGeneration()) throw new Error(t('err.sessionChanged'))
+      reportAccessFailure(response.status, epoch, { path: '/channels/rpc', method: 'POST' })
+      if (!response.ok || result === undefined) throw responseFailure(response.status, result, payload)
+      if (result?.ok === false) {
+        const message = responseFailure(response.status, result, payload).message
+        const error = typeof result.error === 'string' ? message : { ...result.error, message }
+        return { ...result, error }
+      }
       return result
     },
   } },

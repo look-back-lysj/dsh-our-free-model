@@ -72,7 +72,8 @@ try {
     assert.ok(!(await page.locator('#login-screen').innerText()).includes('PowerShell'))
   }
   for (const [name, viewport] of [
-    ['desktop', { width: 1280, height: 900 }],
+    ['desktop', { width: 1440, height: 900 }],
+    ['tablet', { width: 1024, height: 768 }],
     ['mobile', { width: 390, height: 844 }],
     ['narrow', { width: 320, height: 740 }],
   ]) {
@@ -89,7 +90,7 @@ try {
   // 后续验证还原剪贴板，不把隔离令牌留给用户的实际客户端。
   if (platform !== 'unsupported') {
     const responsePromise = page.waitForResponse(response => response.url().endsWith('/login/terminal'))
-    await page.getByRole('button', { name: `打开${platform === 'windows' ? ' PowerShell ' : '终端'}获取令牌 ↗` }).click()
+    await page.getByRole('button', { name: `打开${platform === 'windows' ? 'PowerShell' : '终端'}获取令牌` }).click()
     const response = await responsePromise
     assert.equal(response.status(), 200)
     assert.deepEqual(await response.json(), { ok: true })
@@ -118,7 +119,7 @@ try {
     }
   } else assert.equal(await page.locator('#login-terminal').isDisabled(), true)
   assert.deepEqual(errors, [])
-  console.log(`login UI: ${platform}, three viewports, manual copy, ${nativeTerminal ? 'native Terminal and clipboard' : 'stub launcher'}, cooldown and no session grant passed`)
+  console.log(`login UI: ${platform}, four viewports, manual copy, ${nativeTerminal ? 'native Terminal and clipboard' : 'stub launcher'}, cooldown and no session grant passed`)
 } finally {
   if (nativeTerminal && previousClipboard !== undefined) {
     const clipboard = (await runFile('/usr/bin/pbpaste', [])).stdout

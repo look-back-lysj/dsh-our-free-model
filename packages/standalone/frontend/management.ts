@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t, getLocale } from './i18n.mjs'
+import { reportAccessFailure, sessionGeneration } from './session-events.mjs'
 
 function redact(value: string, body: unknown): string {
   const secrets: string[] = []
@@ -11,10 +12,84 @@ function redact(value: string, body: unknown): string {
     const record = body as Record<string, unknown>
     collect(record.credentials)
     collect(record.apiKey)
+    collect(record.key)
+    collect(record.bootstrapToken)
   }
   const marker = t('manage.redacted')
   return secrets.reduce((text, secret) => text.split(secret).join(marker), value)
     .replace(/\b(?:sk-|AIza|Bearer\s+)[\w.-]{8,}/gi, marker)
+}
+
+const displayableMessage = Symbol()
+
+function withDisplayMessage<T extends Error>(error: T) {
+  return Object.assign(error, { [displayableMessage]: true })
+}
+
+/** 为前端字典中的校验提示保留原文。 */
+export function localizedFailure(key: string, values?: Record<string, string>) {
+  return withDisplayMessage(new Error(values ? t.format(key, values) : t(key)))
+}
+
+function publicDiagnostic(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 64 && /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)
+    ? value : undefined
+}
+
+function diagnosticInText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  return String(value).match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)?.find(token => publicDiagnostic(token))
+}
+
+/**
+ * 服务端字段里的自由文本只用于英文界面。中文界面使用本地原因，并保留可公开的诊断码；
+ * 不因为句子中碰巧含有汉字就把服务端原文整段透传。
+ */
+export function localizedServerText(value: unknown, fallbackKey: string) {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) return ''
+  if (getLocale() === 'en') return text
+  const summary = t(fallbackKey)
+  const code = diagnosticInText(text)
+  return code ? `${summary} ${t.format('manage.diagnosticCode', { code })}` : summary
+}
+
+function failureText(reason: unknown, fallback: string, code?: string, body?: unknown) {
+  // 后端与浏览器的自由文本只用于英文界面。中文原因来自本地字典。
+  const summary = getLocale() === 'en' && typeof reason === 'string' && reason.trim() ? redact(reason, body) : fallback
+  return code && redact(code, body) === code && !summary.includes(code)
+    ? `${summary} ${t.format('manage.diagnosticCode', { code })}` : summary
+}
+
+function statusMessage(status: number) {
+  return t.format(status >= 500 ? 'manage.serviceUnavailable' : 'manage.requestFailed', { status })
+}
+
+function responseFallback(status: number, value: any, path: string | undefined, body: unknown) {
+  if (value === undefined) return t.format('manage.invalidResponse', { status })
+  if (path === '/session' && status === 401) {
+    const usedLink = body && typeof body === 'object' && 'bootstrapToken' in body
+    return t(usedLink ? 'login.invalidLink' : 'login.invalidToken')
+  }
+  if (path === '/login/terminal' && status === 429) return t('login.terminalCooldown')
+  if (value?.ok === false && status < 400) return t('manage.failed')
+  return statusMessage(status)
+}
+
+export function responseFailure(status: number, value: any, body?: unknown, path?: string) {
+  const reason = value?.error?.message ?? value?.error ?? value?.message
+  const code = publicDiagnostic(value?.error?.code) ?? publicDiagnostic(value?.code) ?? publicDiagnostic(reason)
+  const detail = typeof reason === 'string' ? reason : ''
+  let installKey: string | undefined
+  if (status === 400 && path === '/plugins/install') {
+    if (code === 'PLUGIN_DIGEST_MISMATCH' || / does not match its signed digest\b/i.test(detail)) installKey = 'px.installDigestFailed'
+    else if (code === 'PLUGIN_SIZE_MISMATCH' || / is \d+ (?:bytes|characters), the registry signed \d+$/i.test(detail)) installKey = 'px.installSizeFailed'
+    else if (code === 'PLUGIN_SCAN_FAILED' || detail.startsWith('the extension failed its pre-install scan:')) installKey = 'px.installScanFailed'
+  }
+  const message = installKey
+    ? failureText(undefined, t(installKey), code, body)
+    : failureText(reason, responseFallback(status, value, path, body), code, body)
+  return withDisplayMessage(Object.assign(new Error(message), { status }))
 }
 
 /**
@@ -25,30 +100,50 @@ function redact(value: string, body: unknown): string {
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
  */
 export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: { signOutOn401?: boolean; timeoutMs?: number }): Promise<T> {
+  const epoch = sessionGeneration()
+  const method = body === undefined ? 'GET' : 'POST'
   const timeout = AbortSignal.timeout(options?.timeoutMs ?? 30000)
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(`/api/management${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: { 'x-ofm-lang': getLocale(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  })
-  if (response.status === 401 && options?.signOutOn401 !== false) window.dispatchEvent(new CustomEvent('ofm:unauthorized'))
-  const value = await response.json().catch(() => { throw new Error(t.format('manage.invalidResponse', { status: response.status })) })
-  if (!response.ok || value?.ok === false) {
-    const reason = value?.error?.message ?? value?.error ?? value?.message
-    throw Object.assign(
-      new Error(redact(typeof reason === 'string' ? reason : t.format('manage.requestFailed', { status: response.status }), body)),
-      { status: response.status },
-    )
+    signal: requestSignal,
+  }).catch(error => { throw requestFailure(error) })
+  const value = await response.json().catch(() => undefined)
+  if (requestSignal.aborted) throw requestFailure(requestSignal.reason)
+  if (epoch !== sessionGeneration()) throw localizedFailure('err.sessionChanged')
+  if (response.status !== 401 || options?.signOutOn401 !== false) {
+    const operation = body && typeof body === 'object' && 'method' in body && typeof body.method === 'string' ? body.method : undefined
+    reportAccessFailure(response.status, epoch, { path, method, operation })
   }
+  if (!response.ok || value === undefined) throw responseFailure(response.status, value, body, path)
   return value as T
 }
 
-export const failureMessage = (error: unknown) => error instanceof Error
-  ? error.name === 'TimeoutError' ? t('manage.timeout') : error.message
-  : t('manage.failed')
+function networkMessage() {
+  return t(typeof navigator !== 'undefined' && navigator.onLine === false ? 'manage.networkOffline' : 'manage.networkUnavailable')
+}
+
+function requestFailure(reason: unknown) {
+  if (reason instanceof TypeError) return withDisplayMessage(new TypeError(networkMessage()))
+  return withDisplayMessage(Object.assign(new Error(failureMessage(reason)), { name: reason instanceof Error ? reason.name : 'Error' }))
+}
+
+export const failureMessage = (error: unknown) => {
+  if (!(error instanceof Error)) return t('manage.failed')
+  if (displayableMessage in error) return error.message
+  if (error.name === 'TimeoutError') return t('manage.timeout')
+  if (error.name === 'AbortError') return t('manage.cancelled')
+  if (error instanceof TypeError && /(?:fetch|network|load failed)/i.test(error.message)) {
+    return networkMessage()
+  }
+  const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined
+  const code = publicDiagnostic('code' in error ? error.code : undefined) ?? publicDiagnostic(error.message)
+  return failureText(error.message, status ? statusMessage(status) : t('manage.failed'), code)
+}
 
 export function useManagementResource<T>(path: string, active: boolean) {
   const [data, setData] = useState<T>()

@@ -25,12 +25,6 @@
 .usage-metrics .ov-metric {
   animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
-.usage-metrics .ov-metric:nth-child(1) { animation-delay: 0ms; }
-.usage-metrics .ov-metric:nth-child(2) { animation-delay: 45ms; }
-.usage-metrics .ov-metric:nth-child(3) { animation-delay: 90ms; }
-.usage-metrics .ov-metric:nth-child(4) { animation-delay: 135ms; }
-.usage-metrics .ov-metric:nth-child(5) { animation-delay: 180ms; }
-.usage-metrics .ov-metric:nth-child(6) { animation-delay: 225ms; }
 /* 指标卡的内容节奏由 system/overview.css 的 .ov-metric 定义 ——
    用量页与概览页共用同一张卡，这里不重复声明。 */
 
@@ -46,7 +40,7 @@
   background: var(--bg-2);
   font-size: 11px;
   color: var(--fg-2);
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 90ms both;
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 .usage-scope > span { display: inline-flex; align-items: center; gap: 6px; }
 .usage-scope > span + span {
@@ -68,7 +62,6 @@
   margin: 0;
   font-size: 11.5px;
   color: var(--ok);
-  animation: m-pop var(--dur-base) var(--ease-spring) both;
 }
 
 .usage-estimated {
@@ -91,7 +84,7 @@
 .usage-trend {
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 120ms both;
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 .usage-trend .channel-filters button {
   font-variant-numeric: tabular-nums;
@@ -166,21 +159,8 @@
   border-radius: var(--r-xs) var(--r-xs) 0 0;
   background: linear-gradient(to top, var(--fg-2), var(--fg-0));
   transform-origin: bottom center;
-  animation: m-bar-grow 620ms var(--ease-out-expo) both;
-  transition: filter var(--dur-fast) ease;
 }
 .usage-day-bar.zero { background: var(--line-2); }
-.usage-day:nth-child(1) .usage-day-bar { animation-delay: 40ms; }
-.usage-day:nth-child(2) .usage-day-bar { animation-delay: 55ms; }
-.usage-day:nth-child(3) .usage-day-bar { animation-delay: 70ms; }
-.usage-day:nth-child(4) .usage-day-bar { animation-delay: 85ms; }
-.usage-day:nth-child(5) .usage-day-bar { animation-delay: 100ms; }
-.usage-day:nth-child(6) .usage-day-bar { animation-delay: 115ms; }
-.usage-day:nth-child(7) .usage-day-bar { animation-delay: 130ms; }
-.usage-day:nth-child(8) .usage-day-bar { animation-delay: 145ms; }
-.usage-day:nth-child(9) .usage-day-bar { animation-delay: 160ms; }
-.usage-day:nth-child(10) .usage-day-bar { animation-delay: 175ms; }
-.usage-day:nth-child(n+11) .usage-day-bar { animation-delay: 190ms; }
 
 .usage-day:hover .usage-day-bar { filter: brightness(1.15); }
 .usage-day:hover .usage-day-bar.zero { filter: none; background: var(--line-3); }
@@ -190,7 +170,6 @@
   font-size: 9.5px;
   color: var(--fg-3);
   white-space: nowrap;
-  transition: color var(--dur-fast) ease;
 }
 .usage-day:hover span { color: var(--fg-1); }
 
@@ -210,7 +189,7 @@
 .usage-model-panel {
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) 160ms both;
+  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 
 .usage-model-filters {
@@ -320,7 +299,6 @@
 }
 
 /* 行悬停：整行提亮 + 首列一道竖条 */
-.usage-model-table tbody tr { transition: background-color var(--dur-fast) var(--ease-snap); }
 .usage-model-table tbody tr:hover td { background: var(--bg-2); }
 .usage-model-table tbody tr:hover td:first-child { background: var(--bg-2); }
 .usage-model-table tbody tr td:first-child { position: sticky; }
@@ -352,7 +330,6 @@
 .usage-empty > svg {
   color: var(--fg-3);
   margin-bottom: 4px;
-  animation: m-pulse 4s var(--ease-out-expo) infinite;
 }
 .usage-empty h3 { font-size: 13px; color: var(--fg-0); }
 .usage-empty p { font-size: 11.5px; max-width: 44ch; line-height: 1.7; }

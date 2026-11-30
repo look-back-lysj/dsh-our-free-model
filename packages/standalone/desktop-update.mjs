@@ -7,7 +7,33 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises'
 const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 const MAX_INSTALLER = 256 * 1024 * 1024
 const allowedHosts = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
-const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode })
+class UpdateError extends Error {
+  constructor(message, statusCode) {
+    super(message)
+    this.statusCode = statusCode
+  }
+}
+const fail = (message, statusCode = 400) => new UpdateError(message, statusCode)
+const interruptedCodes = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'ECONNABORTED', 'EPIPE'])
+const cacheErrorCodes = new Set(['EACCES', 'EPERM', 'ENOSPC', 'ENOTDIR', 'EROFS', 'EIO', 'EBUSY', 'EMFILE', 'ENFILE'])
+
+function updateFailure(error) {
+  const code = error?.cause?.code ?? error?.code
+  if (error instanceof UpdateError) return { error: error.message }
+  if (error?.name === 'AbortError') return { error: '更新操作已停止，请重试。' }
+  if (error?.name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT') {
+    return { error: '更新源响应超时，请稍后重试。' }
+  }
+  if (error?.message === 'terminated' || interruptedCodes.has(code)) {
+    return { error: '更新连接中断。请检查网络后重试下载，或重新检查更新。', errorCode: 'UPDATE_CONNECTION_INTERRUPTED' }
+  }
+  if (error instanceof SyntaxError) return { error: '官方更新信息格式无效，请稍后重试。' }
+  if (error?.message === 'fetch failed') return { error: '无法连接官方更新源，请检查网络后重试。' }
+  if (cacheErrorCodes.has(error?.code)) {
+    return { error: '无法读写更新缓存，请检查磁盘空间与目录权限后重试。' }
+  }
+  return { error: '桌面更新遇到未知问题。请重新检查更新后重试。', errorCode: 'UPDATE_FAILED' }
+}
 const versionParts = value => /^\d+\.\d+\.\d+$/.test(value ?? '') ? value.split('.').map(Number) : null
 export function newerVersion(left, right) {
   const a = versionParts(left), b = versionParts(right)
@@ -90,13 +116,10 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
     if (!supported) throw fail('当前仅支持 Windows x64 桌面客户端更新')
     if (active) throw fail('已有更新操作正在进行', 409)
     controller = new AbortController()
-    snapshot = { ...snapshot, phase, error: '' }
+    snapshot = { ...snapshot, phase, error: '', errorCode: undefined,
+      ...(phase === 'downloading' ? { received: 0, total: 0 } : {}) }
     active = Promise.resolve().then(run).catch(error => {
-      snapshot = { ...snapshot, phase: 'error', error: error?.name === 'AbortError' ? '更新操作已停止'
-        : error?.name === 'TimeoutError' ? '更新源响应超时，请稍后重试'
-          : error instanceof SyntaxError ? '官方更新信息格式无效，请稍后重试'
-            : error?.code ? '无法写入更新缓存，请检查磁盘空间与目录权限'
-              : error?.message === 'fetch failed' ? '无法连接官方更新源，请稍后重试' : String(error?.message ?? '更新失败') }
+      snapshot = { ...snapshot, phase: 'error', ...updateFailure(error) }
     }).finally(() => { active = null })
     return status()
   }

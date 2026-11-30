@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CircleAlert, Check, LoaderCircle, RotateCcw, Save, Settings2, RefreshCw, ShieldCheck } from 'lucide-react'
-import { Badge, Button, Card, Input } from './components/ui'
+import { Badge, Button, Card, Input, SwitchInput } from './components/ui'
 import { t } from './i18n.mjs'
 import { settingsDraft, settingsChanged, syncSettings, validateSettingsDraft } from './settings-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
@@ -12,7 +12,7 @@ type Draft = ReturnType<typeof settingsDraft>
 type NumberField = 'defaultMaxTokens' | 'probeIntervalMinutes' | 'laneMaxTries'
 const connectionError = (reason: unknown) => reason instanceof Error
   ? reason.name === 'TimeoutError' ? t('notice.saveTimeout')
-    : reason instanceof TypeError && /fetch/i.test(reason.message) ? t('notice.saveFetchFailed')
+    : reason instanceof TypeError ? t('notice.saveFetchFailed')
     : reason.message : t('notice.saveErrorFallback')
 
 export function Settings({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
@@ -89,8 +89,9 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
     <span className="settings-timing" title={help}>{label}</span>
   const toggle = (name: 'enabled' | 'exposeRegionModels' | 'streamRecovery' | 'standaloneProbe', label: string, help: string, disabled = false, effect?: string, effectHelp?: string) =>
     <label className="settings-field" key={name}>
-      <span><strong>{label}{effect && timing(effect, effectHelp ?? '')}</strong><small>{help}</small></span>
-      <input type="checkbox" role="switch" name={name} className="settings-toggle" disabled={disabled}
+      <span><strong><span id={`setting-${name}-label`}>{label}</span>{effect && timing(effect, effectHelp ?? '')}</strong>
+        <small id={`setting-${name}-description`}>{help}</small></span>
+      <SwitchInput name={name} disabled={disabled} aria-labelledby={`setting-${name}-label`} aria-describedby={`setting-${name}-description`}
         checked={state.draft[name]} onChange={event => update(name, event.target.checked)} />
     </label>
   const numeric = (name: NumberField, label: string, help: string, min: number, max: number, effect?: string, effectHelp?: string) =>
@@ -106,7 +107,7 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
   if (!active) return null
   const statusClass = saving ? 'settings-status-saving' : dirty ? 'settings-status-dirty' : message ? 'settings-status-saved' : ''
   return <div className="settings-browser" data-testid="settings-ready">
-    <header className="dashboard-heading"><div><div className="heading-eyebrow">MANAGEMENT / SETTINGS</div>
+    <header className="dashboard-heading"><div><div className="heading-eyebrow">{t('atlas.system')}</div>
       <h1>{t('cfg.heading')}</h1><p>{t('cfg.sub')}</p></div>
       <Badge tone={summary.settings.enabled ? 'success' : 'warning'}>{summary.settings.enabled ? t('cfg.serviceEnabled') : t('cfg.servicePaused')}</Badge>
     </header>
@@ -127,12 +128,12 @@ export function Settings({ summary, host, active }: { summary: Summary; host: Ho
             : t('cfg.refreshOff')}</span></p>
         </Card>
         <Card className="settings-card"><div className="settings-card-heading"><ShieldCheck size={16} /><div><h2>{t('cfg.laneTitle')}</h2><p>{t('cfg.laneSub')}</p></div></div>
-          <div className="settings-field">
+          <div className="settings-field settings-field-stacked">
             <label htmlFor="setting-laneExits"><strong>{t('cfg.laneExitsLabel')}{timing(visibility.timingNextConnection, visibility.timingNextConnectionHelp)}</strong><small>{t('cfg.laneExitsHelp')}</small></label>
-            <textarea id="setting-laneExits" name="laneExits" rows={4} className="settings-textarea"
+            <textarea id="setting-laneExits" name="laneExits" rows={4} className="settings-textarea" aria-describedby="setting-laneExits-hint"
               placeholder={'http://127.0.0.1:7890\nsocks5://127.0.0.1:1080'}
               value={state.draft.laneExits} onChange={event => update('laneExits', event.target.value)} />
-            <p className="settings-hint">{t('cfg.laneExitsHint')}</p>
+            <p className="settings-hint" id="setting-laneExits-hint">{t('cfg.laneExitsHint')}</p>
           </div>
           {numeric('laneMaxTries', t('cfg.laneMaxTries'), t('cfg.laneMaxTriesHelp'), 1, 8, visibility.timingNextConnection, visibility.timingNextConnectionHelp)}
           <div className="settings-field">

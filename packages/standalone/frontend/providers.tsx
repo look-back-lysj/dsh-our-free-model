@@ -3,9 +3,8 @@ import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, S
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
-import { failureMessage, management, useManagementResource } from './management'
+import { failureMessage, localizedFailure, management, useManagementResource } from './management'
 import { t } from './i18n.mjs'
-import { useReveal } from './motion/hooks'
 import type { Host } from './types'
 
 interface Provider {
@@ -48,8 +47,8 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
     try {
       if (action === 'save') {
         const url = new URL(baseUrl.trim())
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(t('ag.invalidUrl'))
-        if (!key.trim() && !hasKey && provider.authKind !== 'none') throw new Error(t('ag.apiKeyRequired'))
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw localizedFailure('ag.invalidUrl')
+        if (!key.trim() && !hasKey && provider.authKind !== 'none') throw localizedFailure('ag.apiKeyRequired')
         await management('/providers/save', {
           providerId: provider.id, ...(key.trim() ? { apiKey: key.trim() } : {}),
           baseUrl: url.toString(), models: modelList(models), enabled,
@@ -58,7 +57,7 @@ function ProviderEditor({ provider, configuration, onClose, onSaved }: {
         setHasKey(hasKey || !!key.trim()); setKey(''); setSaved(true); setDirty(false); setStatus(t('pd.saved'))
       } else if (action === 'test') {
         const result = await management<{ ok?: boolean; success?: boolean; lastTest?: { ok?: boolean } }>('/providers/test', { providerId: provider.id })
-        if (result.success === false || result.lastTest?.ok === false) throw new Error(t('pd.testFailed'))
+        if (result.ok === false || result.success === false || result.lastTest?.ok === false) throw localizedFailure('pd.testFailed')
         if (!live.current) return
         setStatus(result.ok === true || result.success === true || result.lastTest?.ok === true ? t('pd.testPassed') : t('pd.testIndeterminate'))
       } else if (action === 'discover') {
@@ -121,9 +120,8 @@ export function Providers({ active, host }: { active: boolean; host: Host }) {
       && (filter === 'all' || (filter === 'connected' ? isConnected : !isConnected))
   })
   // 列表入场：容器进视口后逐项错峰升起（只播一次）
-  const reveal = useReveal<HTMLDivElement>(rows.length)
   return <div className="pd-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">PROVIDERS</span><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
+    <header className="wb-heading"><div><span className="wb-eyebrow">{t('atlas.connect')}</span><h1>{t('nav.providers')}</h1><p>{t('pd.sub')}</p></div>
       <Button variant="outline" title={t('pd.refresh')} aria-label={t('pd.refresh')} disabled={loading || !!selected} busy={loading} onClick={() => void reload()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
     <div className="wb-summary"><span><strong>{data ? registry.length : '—'}</strong> {t('pd.all')}</span><span><i className="wb-dot" /><strong>{data ? totalConnected : '—'}</strong> {t('pd.connected')}</span><span><strong>{data ? registry.length - totalConnected : '—'}</strong> {t('pd.disconnected')}</span></div>
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('pd.search')} value={search} placeholder={t('pd.searchPlaceholder')} onChange={event => setSearch(event.target.value)} /></label>
@@ -131,7 +129,7 @@ export function Providers({ active, host }: { active: boolean; host: Host }) {
       <div className="wb-segments" aria-label={t('pd.status')}>{[['all', t('pd.allStatus')], ['connected', t('pd.connected')], ['pending', t('pd.disconnected')]].map(([id, name]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{name}</button>)}</div></div>
     {error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error}</span><Button variant="outline" disabled={loading} onClick={() => void reload()}>{t('action.retry')}</Button></div>}
     <div className="wb-list-caption"><span>{t.format('pd.count', { n: rows.length })}</span><span>{t('pd.columns')}</span></div>
-    <div className="pd-list m-reveal" ref={reveal} aria-busy={loading}>
+    <div className="pd-list" aria-busy={loading}>
       {rows.map((provider, index) => {
         const config = configured[provider.id], isConnected = connected(provider, config)
         return <div className="pd-row" key={provider.id} style={{ '--i': String(index) } as React.CSSProperties}>

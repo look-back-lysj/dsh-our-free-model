@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, Network, Puzzle, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
-import { Button } from './components/ui'
+import { Button, Field, Select, Segmented, Status, Tabs } from './components/ui'
+import { Dialog } from './components/dialog'
+import { t } from './i18n.mjs'
+import { failureMessage, localizedServerText } from './management'
 import { marketConnection, marketFreshness, withMarketStat } from './market-stats-data.mjs'
 import type { Host, PluginMarketStat, PluginMarketStats, PluginPage, PluginRecord, PluginRegistryEntry, PluginUpdate, PluginVersion, RegistryMeta, Summary } from './types'
 
@@ -40,6 +43,22 @@ const AUDIT_LABEL: Record<string, string> = {
   'auto-update': '自动更新',
   pin: '固定版本',
   rollback: '回滚版本',
+}
+
+function selfTestFailure(message: unknown) {
+  const reason = typeof message === 'string' ? message.trim().replace(/[。.!]$/, '').toLowerCase() : ''
+  if (/^the extension did not answer (?:call|selftest) within \d+s$/.test(reason)) return t('px.selfTestTimedOut')
+  switch (reason) {
+    case '请先在插件配置中保存服务地址':
+    case 'please save the service address in the plugin settings first':
+      return t('px.selfTestServiceAddress')
+    case 'the extension is disabled':
+      return t('px.selfTestDisabled')
+    case 'the extension is not running':
+      return t('px.selfTestNotRunning')
+    default:
+      return t('px.selfTestFailed')
+  }
 }
 
 function kindLabel(record: { kinds?: string[]; kind?: string }): string {
@@ -153,6 +172,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [installTarget, setInstallTarget] = useState<PluginRegistryEntry>()
+  const [installOpen, setInstallOpen] = useState(false)
   const [installVersion, setInstallVersion] = useState('')
   const [installError, setInstallError] = useState('')
   const [versionTarget, setVersionTarget] = useState<PluginRecord>()
@@ -173,6 +193,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const openInstall = (entry: PluginRegistryEntry) => {
     if (busy !== '' || entry.pinnedVersion) return
     setInstallTarget(entry)
+    setInstallOpen(true)
     setInstallVersion(entry.version)
     setInstallError('')
   }
@@ -229,9 +250,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       // A timeout may occur after the server committed. Reconcile without
       // closing the dialog or losing the user's selection/error.
       await load(true)
-      const message = reason instanceof Error ? reason.message : '操作失败'
-      setError(message)
-      inlineError?.(message)
+      const message = failureMessage(reason)
+      if (inlineError) inlineError(message)
+      else setError(message)
       return false
     } finally {
       mutationBusy.current = false
@@ -345,11 +366,14 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const selfTest = async (record: PluginRecord) => {
     if (busy !== '') return
     setBusy(`self:${record.id}`)
+    setError('')
+    setNotice('')
     try {
-      const result = await host.request<{ ok: boolean; message: string }>('/plugins/self-test', { id: record.id }, 60_000)
-      setNotice(result.ok ? `自检通过${result.message ? '：' + result.message : ''}` : `自检未通过：${result.message}`)
+      const result = await host.request<{ ok: boolean; message?: string }>('/plugins/self-test', { id: record.id }, 60_000)
+      if (result.ok === true) setNotice(t('px.selfTestPassed'))
+      else setError(selfTestFailure(result.message))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '自检失败')
+      setError(t.format('px.selfTestRequestFailed', { detail: failureMessage(reason) }))
     } finally {
       setBusy('')
     }
@@ -528,9 +552,9 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         {field.type === 'toggle'
           ? <input type="checkbox" checked={values[field.key] === true} onChange={event => set(field.key, event.target.checked)} />
           : field.type === 'select'
-            ? <select value={String(values[field.key] ?? '')} onChange={event => set(field.key, event.target.value)}>
+            ? <Select value={String(values[field.key] ?? '')} onChange={event => set(field.key, event.target.value)}>
               {(field.options ?? []).map(option => <option value={option} key={option}>{option}</option>)}
-            </select>
+            </Select>
             : <input type={field.type === 'number' ? 'number' : field.type === 'password' ? 'password' : 'text'}
               value={String(values[field.key] ?? '')} onChange={event => set(field.key, field.type === 'number' ? Number(event.target.value) : event.target.value)} />}
       </label>)}
@@ -579,7 +603,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         {record.pinnedVersion && <span className="plugin-badge warning"><Lock size={12} />已固定 v{record.pinnedVersion}</span>}
       </div>
       {renderMarketStats(record.id, marketStat)}
-      {record.error && <p className="plugin-error"><AlertCircle size={14} />{record.error}</p>}
+      {record.error && <p className="plugin-error"><AlertCircle size={14} />{localizedServerText(record.error,
+        record.state === 'pending' ? 'px.pluginStartupFailed' : 'px.pluginRuntimeFailed')}</p>}
       <div className="plugin-actions">
         {pages.map(page => <Button key={page.id} onClick={() => openPluginPage(record, page)}><ExternalLink size={14} />打开 {page.title}</Button>)}
         {!record.builtin && <Button variant={record.enabled ? 'ghost' : 'default'} onClick={() => { void act('/plugins/toggle', { id: record.id, enabled: !record.enabled }, `toggle:${record.id}`) }} disabled={busy !== ''}>
@@ -673,7 +698,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   return <section className="plugins-page" data-testid="plugins-page" aria-busy={data === undefined && busy === 'load'}>
     <header className="plugins-header">
-      <div><span className="eyebrow">PLUGIN CENTER</span><h1>插件中心</h1>
+      <div><span className="eyebrow">扩展</span><h1>插件中心</h1>
         <p>渠道、增强与页面都走同一套签名清单、权限与沙箱；内置能力也在这里登记。</p></div>
       <div className="plugin-actions">
         <Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />刷新</Button>
@@ -699,54 +724,46 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
     </header>
 
-    {error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
+    {data !== undefined && error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
     {notice && <div className="notice" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>关闭</button></div>}
-    {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} /><span>市场暂不可用，正在显示本地缓存：{data.registryError}</span></div>}
+    {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} />
+      <span>{localizedServerText(data.registryError, 'px.registryWarning')}</span></div>}
 
     {data && <div className="plugin-market-connection" role="status" data-state={statsConnection.state}><strong>{statsConnection.title}</strong><span>{statsConnection.detail}</span></div>}
 
-    <div className="plugins-toolbar">
-      <div className="plugin-tabs" role="tablist">
-        {([['installed', `已安装 ${installed.length}`], ['discover', '发现'], ['builtin', `内置 ${builtins.length}`]] as [Tab, string][]).map(([id, label]) =>
-          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>)}
-      </div>
-      <label className="plugin-search"><Search size={15} /><input type="search" placeholder="搜索插件（名称、ID、作者、标签）" value={search} onChange={event => setSearch(event.target.value)} /></label>
-    </div>
-
-    {tab === 'discover' && <div className="plugin-kindbar" role="group" aria-label="按类型筛选">
-      {([['all', '全部'], ['channel', '渠道'], ['enhancement', '增强'], ['page', '页面']] as [KindFilter, string][]).map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={kindFilter === id} className={kindFilter === id ? 'selected' : ''}
-          onClick={() => setKindFilter(id)}>{label}<span className="plugin-kindcount">{kindCounts[id]}</span></button>)}
-      {filtersActive && <button type="button" className="plugin-clear" onClick={clearFilters}><X size={13} />清除筛选</button>}
-      <label className="plugin-market-sort">排序
-        <select value={marketSort} onChange={event => setMarketSort(event.target.value as MarketSort)} aria-label="市场排序">
-          <option value="registry">市场默认</option>
-          <option value="name">名称</option>
-          <option value="likes">喜欢数</option>
-          <option value="downloads">下载数</option>
-          <option value="weekDownloads">本周下载</option>
-          <option value="weekUses">本周使用</option>
-        </select>
-      </label>
-    </div>}
-
-    {data === undefined ? <>
-        {error && <div className="plugin-load-error" role="alert"><AlertCircle size={16} /><span>{error}</span><Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />重试</Button></div>}
-        {skeleton()}
-      </>
-      : tab === 'installed' && <div className="plugin-grid">
-        {installed.length === 0
-          ? <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '还没有安装插件。到“发现”里挑一个，或在下方用开发者模式安装本地包。'}</p>
-          : installed.map(renderInstalledCard)}
-      </div>}
-    {data !== undefined && tab === 'discover' && <div className="plugin-grid">
-      {registry.length === 0
-        ? <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '市场为空。'}</p>
-        : registry.map(renderRegistryCard)}
-    </div>}
-    {data !== undefined && tab === 'builtin' && <div className="plugin-grid">
-      {builtins.length === 0 ? <p className="plugin-empty">没有匹配的内置能力。</p> : builtins.map(renderBuiltinCard)}
-    </div>}
+    <Tabs className="plugin-tabs" label={t('px.marketTabs')} value={tab} onChange={value => setTab(value as Tab)}
+      options={[{ id: 'installed', label: `已安装 ${installed.length}` }, { id: 'discover', label: '发现' }, { id: 'builtin', label: `内置 ${builtins.length}` }]}
+      adjacent={<label className="plugin-search"><Search aria-hidden="true" /><input type="search" aria-label={t('px.marketSearch')}
+        placeholder="搜索插件（名称、ID、作者、标签）" value={search} onChange={event => setSearch(event.target.value)} /></label>}>
+      {view => <>
+        {view === 'discover' && <div className="plugin-kindbar">
+          <Segmented label={t('px.kindFilter')} value={kindFilter} onChange={value => setKindFilter(value as KindFilter)}
+            options={([['all', '全部'], ['channel', '渠道'], ['enhancement', '增强'], ['page', '页面']] as const).map(([id, label]) => ({
+              id, label: <>{label}<span className="plugin-kindcount">{kindCounts[id]}</span></>,
+            }))} />
+          {filtersActive && <Button variant="ghost" size="sm" onClick={clearFilters}><X aria-hidden="true" />清除筛选</Button>}
+          <label className="plugin-market-sort">排序
+            <Select value={marketSort} onChange={event => setMarketSort(event.target.value as MarketSort)} aria-label="市场排序">
+              <option value="registry">市场默认</option>
+              <option value="name">名称</option>
+              <option value="likes">喜欢数</option>
+              <option value="downloads">下载数</option>
+              <option value="weekDownloads">本周下载</option>
+              <option value="weekUses">本周使用</option>
+            </Select>
+          </label>
+        </div>}
+        {data === undefined ? (error
+          ? <div className="plugin-load-error" role="alert"><AlertCircle size={16} /><span>{error}</span><Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />{t('action.retry')}</Button></div>
+          : skeleton()) : <div className="plugin-grid">
+          {view === 'installed' ? (installed.length ? installed.map(renderInstalledCard)
+            : <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '还没有安装插件。到“发现”里挑一个，或在下方用开发者模式安装本地包。'}</p>)
+            : view === 'discover' ? (registry.length ? registry.map(renderRegistryCard)
+              : <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '市场为空。'}</p>)
+              : builtins.length ? builtins.map(renderBuiltinCard) : <p className="plugin-empty">没有匹配的内置能力。</p>}
+        </div>}
+      </>}
+    </Tabs>
 
     <section className="plugin-developer">
       <header><div><h2>开发者模式</h2><p>从本机目录安装未签名的插件包，用于自研与调试。安装后仍运行在同一沙箱里，但会显示“未验证”。</p></div>
@@ -783,10 +800,10 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
               {candidate.publishedAt && <small>{new Date(candidate.publishedAt).toLocaleString()}</small>}
             </li>)}</ul>
             {history.some(candidate => candidate.rollbackAvailable === true) ? <>
-              <label className="plugin-field"><span>回滚到签名版本</span><select aria-label="回滚版本" value={rollbackVersion} onChange={event => { setRollbackVersion(event.target.value); setVersionError('') }} disabled={busy !== ''}>
+              <label className="plugin-field"><span>回滚到签名版本</span><Select aria-label="回滚版本" value={rollbackVersion} onChange={event => { setRollbackVersion(event.target.value); setVersionError('') }} disabled={busy !== ''}>
                 <option value="">请选择旧版本</option>
                 {history.filter(candidate => candidate.rollbackAvailable === true).map(candidate => <option key={candidate.version} value={candidate.version}>{candidate.version}</option>)}
-              </select></label>
+              </Select></label>
               {rollbackVersion && <div className="plugin-permissions"><strong>确认回滚至 v{rollbackVersion} 并固定</strong><p className="plugin-muted">旧版本可能缺少新修复；以下是该版本声明的权限和依赖。</p>
                 <ul>{[...permissionList(history.find(candidate => candidate.version === rollbackVersion) ?? {}), ...dependencyList(history.find(candidate => candidate.version === rollbackVersion) ?? {})].map(row => <li key={row}>{row}</li>)}</ul>
                 <Button onClick={() => void rollback(managedRecord)} disabled={busy !== ''}>{busy.startsWith('rollback:') ? '回滚中…' : '确认回滚'}</Button>
@@ -798,62 +815,73 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
     </div>}
 
-    {installTarget !== undefined && <div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setInstallTarget(undefined) }}>
-      <div className="plugin-modal" role="dialog" aria-modal="true" aria-label="安装插件" onClick={event => event.stopPropagation()}>
-        <header><h2>{installTarget.installed ? '更新' : '安装'} {installTarget.name}</h2><button className="text-button" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''} aria-label="关闭"><X size={16} /></button></header>
+    {installTarget !== undefined && <Dialog open={installOpen} className="atlas-install-dialog"
+      title={t(installTarget.installed ? 'px.update' : 'px.install')} busy={busy !== ''} onClose={() => setInstallOpen(false)}
+      restoreFocus={() => document.querySelector<HTMLElement>('.plugins-page [role="tab"][aria-selected="true"]')}>
+      <div className="plugin-install-body">
         {installError && <p className="plugin-error" role="alert">{installError}</p>}
-        <div className="plugin-modal-band">
-          <span className={`plugin-kindchip kind-${kindOf(installTarget)}`}>{KIND_LABEL[kindOf(installTarget)]}</span>
+        <section className="plugin-install-identity">
+          <div className="plugin-install-mark"><Puzzle aria-hidden="true" /></div>
+          <div><p>{t(installTarget.verified === true ? 'px.installSource' : 'px.installSourceUnknown')} · {KIND_LABEL[kindOf(installTarget)]}</p><h3>{installTarget.name}</h3>
+            <p><code>{installTarget.id}</code> · {installTarget.author || t('px.unknownAuthor')}</p></div>
           {installTarget.cover !== undefined && <img className="plugin-modal-cover" src={`/api/management/plugins/cover?id=${encodeURIComponent(installTarget.id)}`} alt="" />}
+        </section>
+        {installTarget.summary && <p className="plugin-install-summary">{installTarget.summary}</p>}
+        {installChoices.length > 0 && <section className="plugin-install-version">
+          <Field label={t('px.installVersion')} help={t('px.installHelp')}>{field =>
+            <Select {...field} value={installVersion} onChange={event => { setInstallVersion(event.target.value); setInstallError('') }} disabled={busy !== ''}>
+              {installChoices.map(candidate => <option value={candidate.version} key={candidate.version} disabled={candidate.installable !== true}>
+                {candidate.version}{candidate.version === installTarget.version ? '（最新）' : ''}{candidate.installable !== true ? '（不兼容或兼容性未知）' : ''}
+              </option>)}
+            </Select>}
+          </Field>
+          <div className="plugin-install-facts">
+            <Status tone={selectedInstallable ? 'success' : 'warning'}>{selectedInstallable ? '所选版本与当前主机兼容' : '所选版本不兼容或兼容性未知'}</Status>
+            {installTarget.installedVersion && <span>已安装 v{installTarget.installedVersion}</span>}
+            {installTarget.pinnedVersion && <span>已固定 v{installTarget.pinnedVersion}</span>}
+            {installTarget.apiVersion && <span>插件 API {installTarget.apiVersion}</span>}
+          </div>
+        </section>}
+        <div className="plugin-install-disclosures">
+          <section><h3><Lock aria-hidden="true" />{t('px.permissions')}</h3>
+            {permissionList(installDisclosure).length ? <ul>{permissionList(installDisclosure).map(row => <li key={row}>{row}</li>)}</ul>
+              : <p>{t('px.noPermissions')}</p>}
+          </section>
+          <section><h3><Boxes aria-hidden="true" />{t('px.dependencies')}</h3>
+            {dependencyList(installDisclosure).length ? <ul>{dependencyList(installDisclosure).map(row => <li key={row}>{row}</li>)}</ul>
+              : <p>{t('px.noDependencies')}</p>}
+          </section>
+          <section><h3><ShieldCheck aria-hidden="true" />{t('px.installPolicy')}</h3><p>{t('px.installVerification')}</p></section>
         </div>
-        <p className="plugin-sub">{installTarget.id} · v{installTarget.version} · {installTarget.author || '未知作者'}</p>
-        {installChoices.length > 0 && <label className="plugin-field"><span>安装版本<small>版本来自签名清单。维护已安装插件的旧版本请使用“版本管理”回滚并固定，避免自动更新覆盖。</small></span>
-          <select aria-label="安装版本" value={installVersion} onChange={event => { setInstallVersion(event.target.value); setInstallError('') }} disabled={busy !== ''}>
-            {installChoices.map(candidate => <option value={candidate.version} key={candidate.version} disabled={candidate.installable !== true}>{candidate.version}{candidate.version === installTarget.version ? '（最新）' : ''}{candidate.installable !== true ? '（不兼容或兼容性未知）' : ''}</option>)}
-          </select>
-        </label>}
-        <div className="plugin-modal-facts">
-          <span className={selectedInstallable ? '' : 'plugin-provenance warning'}>{selectedInstallable ? '所选版本与当前主机兼容' : '所选版本不兼容或兼容性未知'}</span>
-          {installTarget.installedVersion && <span>已安装 v{installTarget.installedVersion}</span>}
-          {installTarget.pinnedVersion && <span>已固定 v{installTarget.pinnedVersion}</span>}
-          {installTarget.apiVersion && <span>插件 API {installTarget.apiVersion}</span>}
-        </div>
-        {installTarget.summary && <p>{installTarget.summary}</p>}
         {(installTarget.tags ?? []).length > 0 && <div className="plugin-meta">{(installTarget.tags ?? []).map(tag => <span className="plugin-tag" key={tag}>{tag}</span>)}</div>}
-        <div className="plugin-modal-facts">
-          {installTarget.license && <span><ShieldCheck size={13} />{installTarget.license}</span>}
-          {typeof installTarget.publishedAt === 'string' && installTarget.publishedAt !== '' && <span><Eye size={13} />发布于 {new Date(installTarget.publishedAt).toLocaleDateString()}</span>}
-          {(installTarget.models?.length ?? 0) > 0 && <span><Puzzle size={13} />{installTarget.models?.length} 个模型</span>}
-          {installTarget.pages.length > 0 && <span><ExternalLink size={13} />{installTarget.pages.length} 个页面</span>}
+        <div className="plugin-install-facts">
+          {installTarget.license && <span>{installTarget.license}</span>}
+          {typeof installTarget.publishedAt === 'string' && installTarget.publishedAt !== '' && <span>发布于 {new Date(installTarget.publishedAt).toLocaleDateString()}</span>}
+          {(installTarget.models?.length ?? 0) > 0 && <span>{installTarget.models?.length} 个模型</span>}
+          {installTarget.pages.length > 0 && <span>{installTarget.pages.length} 个页面</span>}
         </div>
         {(installTarget.models ?? []).length > 0 && <div className="plugin-models">
           {installTarget.models?.slice(0, 12).map(model => <span className="plugin-model" key={model.id} title={model.id}>{model.name ?? model.id}</span>)}
           {(installTarget.models?.length ?? 0) > 12 && <span className="plugin-muted">+{installTarget.models!.length - 12}</span>}
         </div>}
-        <div className="plugin-permissions">
-          <strong>这个插件会获得</strong>
-          {permissionList(installDisclosure).length === 0 ? <p className="plugin-muted"><ShieldCheck size={14} />无额外权限。</p> : <ul>{permissionList(installDisclosure).map(row => <li key={row}>{row.startsWith('网络') ? <Network size={12} /> : row.startsWith('密钥') ? <Lock size={12} /> : null}{row}</li>)}</ul>}
-        </div>
-        <div className="plugin-permissions">
-          <strong>依赖与能力</strong>
-          {dependencyList(installDisclosure).length === 0
-            ? <p className="plugin-muted">未声明额外依赖或能力。</p>
-            : <ul>{dependencyList(installDisclosure).map(row => <li key={row}>{row}</li>)}</ul>}
-        </div>
         {(installTarget.changelog ?? []).length > 0 && <div className="plugin-changelog">
-          <strong>更新内容</strong>
-          <ul>{installTarget.changelog?.map((row, index) => <li key={index} className={index === 0 ? 'latest' : ''}>{row}</li>)}</ul>
+          <h3>{t('px.releaseNotes')}</h3><ul>{installTarget.changelog?.map((row, index) => <li key={index} className={index === 0 ? 'latest' : ''}>{row}</li>)}</ul>
         </div>}
-        <p className="plugin-muted">安装前会校验签名市场给出的文件大小与 SHA-256，并在写入前做静态扫描。</p>
         {(installTarget.homepage || installTarget.repository || installTarget.sourceUrl) && <div className="plugin-actions">
-          {installTarget.sourceUrl && <a className="plugin-link" href={installTarget.sourceUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />查看源码</a>}
-          {installTarget.homepage && <a className="plugin-link" href={installTarget.homepage} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />主页</a>}
-          {installTarget.repository && <a className="plugin-link" href={installTarget.repository} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} />源码仓库</a>}
+          {installTarget.sourceUrl && <Button asChild variant="ghost" size="sm"><a href={installTarget.sourceUrl} target="_blank" rel="noopener noreferrer">{t('px.sourceCode')}<ExternalLink aria-hidden="true" /></a></Button>}
+          {installTarget.homepage && <Button asChild variant="ghost" size="sm"><a href={installTarget.homepage} target="_blank" rel="noopener noreferrer">{t('px.homepage')}<ExternalLink aria-hidden="true" /></a></Button>}
+          {installTarget.repository && <Button asChild variant="ghost" size="sm"><a href={installTarget.repository} target="_blank" rel="noopener noreferrer">{t('px.repository')}<ExternalLink aria-hidden="true" /></a></Button>}
         </div>}
-        <div className="plugin-actions"><Button onClick={() => { void (async () => { if (await act('/plugins/install', { id: installTarget.id, version: installVersion }, `install:${installTarget.id}`, setInstallError)) setInstallTarget(undefined) })() }} disabled={busy !== '' || !selectedInstallable}>
-          {busy.startsWith('install:') ? <Loader2 className="spin" size={14} /> : <Download size={14} />}{installTarget.installed ? '确认更新' : '确认安装'}
-        </Button><Button variant="ghost" onClick={() => setInstallTarget(undefined)} disabled={busy !== ''}>取消</Button></div>
       </div>
-    </div>}
+      <footer className="plugin-install-footer">
+        {busy.startsWith('install:') && <p role="status">{t(installTarget.installed ? 'px.updating' : 'px.installing')}</p>}
+        <Button variant="ghost" onClick={() => setInstallOpen(false)} disabled={busy !== ''}>{t('px.cancel')}</Button>
+        <Button variant="primary" busy={busy.startsWith('install:')} disabled={!selectedInstallable || (busy !== '' && !busy.startsWith('install:'))}
+          onClick={() => void act('/plugins/install', { id: installTarget.id, version: installVersion }, `install:${installTarget.id}`, setInstallError)
+            .then(ok => { if (ok) setInstallOpen(false) })}>
+          <Download aria-hidden="true" />{t(installTarget.installed ? 'px.updateConfirm' : 'px.installConfirm')}
+        </Button>
+      </footer>
+    </Dialog>}
   </section>
 }

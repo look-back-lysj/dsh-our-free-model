@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { PageHeader, PageState } from './components/ui'
 import { management } from './management'
 import { bindT, getLocale, t as consoleT } from './i18n.mjs'
 import 'ofm-shared-styles.css'
@@ -16,7 +17,8 @@ const request = (path: string, body?: unknown, timeoutMs = 30000) => management(
 
 export function Workspace({ active }: { active: boolean }) {
   return <div className="ofm_root ws-shared">
-    <Suspense fallback={<p role="status">{consoleT('ui.loadingPage')}</p>}>
+    <PageHeader title={consoleT('nav.workbench')} />
+    <Suspense fallback={<PageState heading="h2" kind="loading" title={consoleT('ui.loadingPage')} />}>
       <OptionalWorkbench active={active} />
     </Suspense>
   </div>

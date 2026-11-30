@@ -17,7 +17,7 @@
 .dashboard-heading > div { min-width: 0; }
 .dashboard-heading h1 { margin: 4px 0 3px; }
 .dashboard-heading p { font-size: 12px; line-height: 1.6; color: var(--fg-2); }
-.dashboard-heading > svg { flex: none; color: var(--fg-3); margin-top: 4px; }
+.dashboard-heading > svg { flex: none; color: var(--fg-2); margin-top: 4px; }
 
 /* ── 卡片页脚：概览 / 用量 / 设置 ─────────────────────────────────────────── */
 .card-foot {
@@ -43,9 +43,10 @@
   color: var(--fg-1);
   font-size: 11px;
   cursor: pointer;
-  transition: color var(--dur-fast) ease, gap var(--dur-base) var(--ease-spring);
+  min-height: var(--target);
+  min-width: var(--target);
 }
-.card-foot button:hover { color: var(--fg-0); gap: 8px; }
+.card-foot button:hover { color: var(--fg-0); }
 
 /* ── 错误条：通知条上的红色变体 ───────────────────────────────────────────── */
 .error-notice {

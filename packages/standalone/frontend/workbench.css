@@ -76,7 +76,6 @@
   border-radius: 50%;
   background: var(--ok);
   box-shadow: 0 0 0 3px var(--ok-soft);
-  animation: m-pulse 2.6s var(--ease-out-expo) infinite;
 }
 
 /* ── 分区标题 ─────────────────────────────────────────────────────────────── */
@@ -137,7 +136,6 @@
 .lib-profile,
 .rt-group {
   position: relative;
-  transition: background-color var(--dur-fast) var(--ease-snap);
 }
 
 .wb-client::before,
@@ -193,7 +191,7 @@
   border-radius: var(--r-sm);
   background: var(--bg-2);
   color: var(--fg-1);
-  transition: border-color var(--dur-base) ease, transform var(--dur-base) var(--ease-spring);
+  transition: transform var(--dur-base) var(--ease-spring);
 }
 .wb-client:hover .wb-app-icon,
 .lib-resource:hover .wb-app-icon,
@@ -329,7 +327,6 @@
   border-radius: var(--r-sm);
   background: var(--bg-1);
   color: var(--fg-3);
-  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
 }
 .wb-search:focus-within { border-color: var(--fg-2); box-shadow: 0 0 0 3px var(--accent-soft); }
 .wb-search input {
@@ -378,7 +375,6 @@
   font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 .wb-segments button:hover { color: var(--fg-0); }
 .wb-segments button[aria-pressed="true"] {
@@ -401,7 +397,7 @@
   font-size: 12px;
   color: var(--fg-2);
 }
-.wb-empty > svg { color: var(--fg-3); animation: m-pulse 4s var(--ease-out-expo) infinite; }
+.wb-empty > svg { color: var(--fg-3); }
 .wb-empty strong { font-weight: 500; }
 
 /* ── 订阅账号 ─────────────────────────────────────────────────────────────── */
@@ -448,7 +444,6 @@
   height: 100%;
   border-radius: inherit;
   background: var(--fg-0);
-  transition: width 700ms var(--ease-out-expo), background-color var(--dur-base) ease;
 }
 /* 用量越高，颜色越靠近语义色：70% 起转琥珀，90% 起转红 */
 .wb-quota-track > span.is-warn { background: var(--warn); }
@@ -570,7 +565,6 @@
   color: var(--fg-2);
   font-size: 12.5px;
   cursor: pointer;
-  transition: color var(--dur-fast) ease, border-color var(--dur-base) var(--ease-out-expo);
 }
 .lib-tabs > button:hover { color: var(--fg-0); }
 .lib-tabs > button[aria-selected="true"] { color: var(--fg-0); border-bottom-color: var(--fg-0); font-weight: 560; }
@@ -638,39 +632,10 @@
 }
 
 /* ── 对话框与表单 ─────────────────────────────────────────────────────────── */
-.wb-dialog {
-  width: min(540px, calc(100% - 28px));
-  max-height: min(90dvh, 860px);
-  padding: 0;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-xl);
-  background: var(--bg-1);
-  color: var(--fg-0);
-  box-shadow: var(--shadow-lg);
-  overflow-y: auto;
+.wb-dialog .atlas-modal-heading { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--bg-2); }
+@media (min-width: 720px) {
+  .wb-dialog:has(.rt-editor) { width: min(var(--dialog-wide), calc(100% - 2 * var(--s-4))); }
 }
-.wb-dialog::backdrop {
-  background: rgb(0 0 0 / 46%);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  animation: m-fade var(--dur-base) ease both;
-}
-.wb-dialog[open] { animation: m-rise var(--dur-base) var(--ease-out-expo) both; }
-.wb-dialog > header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line-1);
-  background: var(--bg-1);
-}
-.wb-dialog h2 { font-size: 14.5px; overflow-wrap: anywhere; }
-.wb-dialog > header .ui-button { flex: none; }
-.wb-dialog:has(.rt-editor) { width: min(940px, calc(100% - 28px)); }
 
 .wb-form {
   display: flex;
@@ -735,7 +700,6 @@
   background: var(--bg-2);
   text-align: center;
   color: var(--fg-2);
-  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
 }
 .wb-file:hover { border-color: var(--line-3); background: var(--bg-3); }
 .wb-file span { max-width: 100%; overflow-wrap: anywhere; font-size: 11.5px; }

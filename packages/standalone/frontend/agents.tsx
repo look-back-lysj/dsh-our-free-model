@@ -4,9 +4,8 @@ import { Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSea
 import { Badge, Button, Input, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
-import { failureMessage, management, useManagementResource } from './management'
+import { failureMessage, localizedFailure, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
-import { useReveal } from './motion/hooks'
 import type { Host, Summary } from './types'
 
 interface Client {
@@ -68,7 +67,7 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
     lock.current = true; setBusy(action); setError(''); setStatus('')
     try {
       if (action !== 'stop' && (dirty || action === 'save')) {
-        if (!executable.trim()) throw new Error(t('ag.pathRequired'))
+        if (!executable.trim()) throw localizedFailure('ag.pathRequired')
         await management('/workbench/clients/save', { id: client.id, executable: executable.trim(), cwd: cwd.trim(), model, mode })
       }
       if (action !== 'save') await management(`/workbench/clients/${action}`, { id: client.id })
@@ -260,16 +259,14 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
     finally { lock.current = false; if (live.current) setBusy('') }
   }
   // 两个列表各自入场：容器进视口后逐项错峰升起
-  const clientReveal = useReveal<HTMLElement>(workbench.data?.clients.length ?? 0)
-  const accountReveal = useReveal<HTMLElement>(accounts.length)
   const rows = accounts.filter(account => `${account.label} ${account.provider} ${account.plan ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
   return <div className="wb-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">DESKTOP WORKBENCH</span><h1>{t('nav.agents')}</h1><p>{t('ag.sub')}</p></div>
+    <header className="wb-heading"><div><span className="wb-eyebrow">{t('atlas.observe')}</span><h1>{t('nav.agents')}</h1><p>{t('ag.sub')}</p></div>
       <Button variant="outline" title={t('ag.refresh')} aria-label={t('ag.refresh')} disabled={workbench.loading || subscriptions.loading || !!busy} busy={workbench.loading || subscriptions.loading} onClick={() => void refresh()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
     <div className="wb-summary"><span><strong>{workbench.data ? workbench.data.clients.filter(client => client.installed).length : '—'}</strong> {t('ag.installedClients')}</span><span><i className="wb-dot" /><strong>{workbench.data ? workbench.data.clients.filter(client => client.running).length : '—'}</strong> {t('ag.running')}</span><span><strong>{subscriptions.data || workbench.data ? accounts.filter(account => account.enabled).length : '—'}</strong> {t('ag.enabledSubs')}</span></div>
     <div className="wb-section-heading"><h2><Monitor size={17} />{t('ag.clients')}</h2><Badge tone="blue">{t('ag.thirdPartyAccess')}</Badge></div>
     {workbench.error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{workbench.error}</span><Button variant="outline" onClick={() => void workbench.reload()}>{t('action.retry')}</Button></div>}
-    <section className="wb-client-list m-reveal" ref={clientReveal} aria-label={t('ag.clients')} aria-busy={workbench.loading}>
+    <section className="wb-client-list" aria-label={t('ag.clients')} aria-busy={workbench.loading}>
       {workbench.data?.clients.map((client, index) => <ClientRow key={client.id} client={client} summary={summary} index={index} onChanged={workbench.reload} />)}
       {!workbench.data && workbench.loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('ag.detecting')}</strong></div>}
       {workbench.data?.clients.length === 0 && <div className="wb-empty"><Terminal size={24} /><strong>{t('ag.noClients')}</strong><Button variant="outline" onClick={() => void workbench.reload()}>{t('ag.redetect')}</Button></div>}
@@ -285,7 +282,7 @@ export function Agents({ summary, active, host }: { summary: Summary; active: bo
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('ag.searchSubs')} placeholder={t('ag.searchSubsPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label><span className="wb-toolbar-meta">{t('ag.quotaWindows')}</span></div>
     {(error || subscriptions.error) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || subscriptions.error}</span><Button variant="outline" disabled={!!busy} onClick={() => { setError(''); void subscriptions.reload() }}>{t('action.retry')}</Button></div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} />{status}</div>}
-    <section className="wb-account-list m-reveal" ref={accountReveal} aria-label={t('ag.subAccounts')} aria-busy={subscriptions.loading}>
+    <section className="wb-account-list" aria-label={t('ag.subAccounts')} aria-busy={subscriptions.loading}>
       {rows.map((account, index) => {
         const windows = account.quota?.windows ?? []
         const fiveHour = windows.find(window => window.kind === 'five_hour' || window.windowSeconds === 18000 || /5\s*h|5.?hour|five.?hour|5.?小时|session|short/i.test(window.name))

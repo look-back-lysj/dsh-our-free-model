@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from 'lucide-react'
 import { Badge, Button, Input, Switch } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
-import { failureMessage, management, useManagementResource } from './management'
+import { failureMessage, localizedFailure, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
-import { useReveal } from './motion/hooks'
 
 type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
 interface Resource { id: string; kind: ResourceKind; name: string; content: string; enabled: boolean }
@@ -24,34 +23,34 @@ const validName = (value: string) => !!value && value.length <= 80 && !/[\x00-\x
 
 function validateMcp(content: string, name: string) {
   let value: unknown
-  try { value = JSON.parse(content) } catch { throw new Error(t('lib.mcpInvalidJson')) }
-  if (!isObject(value)) throw new Error(t('lib.mcpObject'))
+  try { value = JSON.parse(content) } catch { throw localizedFailure('lib.mcpInvalidJson') }
+  if (!isObject(value)) throw localizedFailure('lib.mcpObject')
   const wrapped = Object.hasOwn(value, 'mcpServers')
-  if (wrapped && (Object.keys(value).length !== 1 || !isObject(value.mcpServers))) throw new Error(t('lib.mcpWrapped'))
+  if (wrapped && (Object.keys(value).length !== 1 || !isObject(value.mcpServers))) throw localizedFailure('lib.mcpWrapped')
   const servers = wrapped ? Object.entries(value.mcpServers as Record<string, unknown>) : [[name, value] as const]
-  if (!servers.length || servers.length > 64) throw new Error(t('lib.mcpServersRange'))
+  if (!servers.length || servers.length > 64) throw localizedFailure('lib.mcpServersRange')
   for (const [serverName, server] of servers) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(serverName) || !validName(serverName)) throw new Error(t('lib.mcpServerName'))
-    if (!isObject(server)) throw new Error(t('lib.mcpServerObject'))
-    if (Object.keys(server).some(key => !['type', 'command', 'args', 'env', 'cwd', 'url', 'httpUrl', 'headers'].includes(key))) throw new Error(t('lib.mcpFields'))
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(serverName) || !validName(serverName)) throw localizedFailure('lib.mcpServerName')
+    if (!isObject(server)) throw localizedFailure('lib.mcpServerObject')
+    if (Object.keys(server).some(key => !['type', 'command', 'args', 'env', 'cwd', 'url', 'httpUrl', 'headers'].includes(key))) throw localizedFailure('lib.mcpFields')
     const stdio = Object.hasOwn(server, 'command')
     const remote = Object.hasOwn(server, 'url') || Object.hasOwn(server, 'httpUrl')
-    if (stdio === remote || (Object.hasOwn(server, 'url') && Object.hasOwn(server, 'httpUrl'))) throw new Error(t('lib.mcpTransport'))
+    if (stdio === remote || (Object.hasOwn(server, 'url') && Object.hasOwn(server, 'httpUrl'))) throw localizedFailure('lib.mcpTransport')
     if (stdio) {
-      if (typeof server.command !== 'string' || !server.command.trim()) throw new Error(t('lib.mcpCommand'))
-      if (server.type !== undefined && server.type !== 'stdio') throw new Error(t('lib.mcpStdioType'))
-      if (server.args !== undefined && (!Array.isArray(server.args) || server.args.some(arg => typeof arg !== 'string'))) throw new Error(t('lib.mcpArgs'))
-      if (Object.hasOwn(server, 'headers')) throw new Error(t('lib.mcpHeadersHttp'))
+      if (typeof server.command !== 'string' || !server.command.trim()) throw localizedFailure('lib.mcpCommand')
+      if (server.type !== undefined && server.type !== 'stdio') throw localizedFailure('lib.mcpStdioType')
+      if (server.args !== undefined && (!Array.isArray(server.args) || server.args.some(arg => typeof arg !== 'string'))) throw localizedFailure('lib.mcpArgs')
+      if (Object.hasOwn(server, 'headers')) throw localizedFailure('lib.mcpHeadersHttp')
     } else {
-      if (['args', 'env', 'cwd'].some(key => Object.hasOwn(server, key))) throw new Error(t('lib.mcpHttpFields'))
-      if (server.type !== undefined && !['http', 'streamable-http', 'sse'].includes(String(server.type))) throw new Error(t('lib.mcpHttpType'))
+      if (['args', 'env', 'cwd'].some(key => Object.hasOwn(server, key))) throw localizedFailure('lib.mcpHttpFields')
+      if (server.type !== undefined && !['http', 'streamable-http', 'sse'].includes(String(server.type))) throw localizedFailure('lib.mcpHttpType')
       try {
         const url = new URL(String(server.httpUrl ?? server.url))
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error()
-      } catch { throw new Error(t('lib.mcpUrl')) }
+      } catch { throw localizedFailure('lib.mcpUrl') }
     }
     for (const field of ['env', 'headers']) {
-      if (server[field] !== undefined && (!isObject(server[field]) || Object.values(server[field]).some(item => typeof item !== 'string'))) throw new Error(t.format('lib.mcpMap', { field }))
+      if (server[field] !== undefined && (!isObject(server[field]) || Object.values(server[field]).some(item => typeof item !== 'string'))) throw localizedFailure('lib.mcpMap', { field })
     }
   }
 }
@@ -71,9 +70,9 @@ function ResourceEditor({ resource, onClose, onSaved }: { resource?: Resource; o
     setError('')
     const trimmedName = name.trim()
     try {
-      if (!validName(trimmedName)) throw new Error(t('lib.nameInvalid'))
-      if (!content.trim()) throw new Error(t('lib.contentRequired'))
-      if (new TextEncoder().encode(content).byteLength > 1024 * 1024) throw new Error(t('lib.contentTooBig'))
+      if (!validName(trimmedName)) throw localizedFailure('lib.nameInvalid')
+      if (!content.trim()) throw localizedFailure('lib.contentRequired')
+      if (new TextEncoder().encode(content).byteLength > 1024 * 1024) throw localizedFailure('lib.contentTooBig')
       if (kind === 'mcp') validateMcp(content, trimmedName)
       lock.current = true; setBusy(true)
       await management('/library/resources/save', { ...(resource ? { id: resource.id } : {}), kind, name: trimmedName, content, enabled })
@@ -146,9 +145,8 @@ export function Library({ active }: { active: boolean }) {
   const resources = data?.resources ?? [], profiles = data?.profiles ?? []
   const visibleResources = resources.filter(row => (kind === 'all' || row.kind === kind) && row.name.toLowerCase().includes(search.trim().toLowerCase()))
   const visibleProfiles = profiles.filter(row => row.name.toLowerCase().includes(search.trim().toLowerCase()))
-  const blocked = !!busy || loading || !!editor || profileEditor
+  const blocked = !!busy || loading
   // 列表入场：容器进视口后逐项错峰升起
-  const reveal = useReveal<HTMLElement>(visibleResources.length + visibleProfiles.length)
   const run = async (path: string, body: object, id: string, message: string) => {
     if (lock.current) return
     lock.current = true; setBusy(id); setError(''); setStatus('')
@@ -166,7 +164,7 @@ export function Library({ active }: { active: boolean }) {
   const selectTab = (next: typeof tab) => { setTab(next); setSearch(''); setRemoving(''); setError(''); setStatus('') }
   const saved = async (message: string) => { await reload(); if (live.current) { setStatus(message); setError('') } }
   return <div className="wb-page lib-page">
-    <header className="wb-heading"><div><span className="wb-eyebrow">LIBRARY</span><h1>{t('nav.library')}</h1></div>
+    <header className="wb-heading"><div><span className="wb-eyebrow">{t('atlas.catalog')}</span><h1>{t('nav.library')}</h1></div>
       <Button variant="outline" aria-label={t('lib.refresh')} title={t('lib.refresh')} busy={loading} disabled={blocked} onClick={() => void reload()}><RefreshCw size={15} />{t('action.refresh')}</Button></header>
     <div className="lib-tabs" role="tablist" aria-label={t('lib.tabsAria')}>
       {([['resources', t('lib.resources'), resources.length], ['profiles', t('lib.profiles'), profiles.length]] as const).map(([id, name, count]) =>
@@ -186,7 +184,7 @@ export function Library({ active }: { active: boolean }) {
     </div>
     {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
-    <section className="lib-list m-reveal" ref={reveal} role="tabpanel" id={`lib-panel-${tab}`} aria-labelledby={`lib-tab-${tab}`} aria-busy={loading}>
+    <section className="lib-list" role="tabpanel" id={`lib-panel-${tab}`} aria-labelledby={`lib-tab-${tab}`} aria-busy={loading}>
       {tab === 'resources' ? visibleResources.map((resource, index) => {
         const type = kinds.find(row => row.id === resource.kind)!
         return <div className="lib-resource" key={resource.id} style={{ '--i': String(index) } as React.CSSProperties}>

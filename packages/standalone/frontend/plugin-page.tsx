@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
-import { Button } from './components/ui'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { Button, PageHeader, PageState } from './components/ui'
+import { t } from './i18n.mjs'
+import { failureMessage, management } from './management'
 import type { PluginPage as PluginPageRecord } from './types'
 
 interface ThemeMessage {
@@ -13,66 +15,92 @@ interface ThemeMessage {
 function themeMessage(): ThemeMessage {
   const root = getComputedStyle(document.documentElement)
   const body = getComputedStyle(document.body)
-  const read = (name: string, fallback: string) => {
-    const value = root.getPropertyValue(name).trim()
-    return value === '' ? fallback : value
-  }
+  const read = (name: string) => root.getPropertyValue(name).trim()
   return {
     __ofm: 1,
     type: 'theme',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     tokens: {
-      '--ofm-bg': body.backgroundColor || read('--dsw-alias-bg-layer-1', '#ffffff'),
-      '--ofm-panel': read('--dsw-alias-bg-layer-2', body.backgroundColor || '#ffffff'),
-      '--ofm-text': body.color || read('--dsw-alias-label-primary', '#111827'),
-      '--ofm-muted': read('--dsw-alias-label-secondary', '#6b7280'),
-      '--ofm-accent': read('--accent', '#0d9488'),
-      '--ofm-border': read('--dsw-alias-border-l1', 'rgba(0,0,0,.12)'),
-      '--ofm-radius': '14px',
+      '--ofm-bg': body.backgroundColor,
+      '--ofm-panel': read('--dsw-alias-bg-layer-2'),
+      '--ofm-text': body.color,
+      '--ofm-muted': read('--dsw-alias-label-secondary'),
+      '--ofm-accent': read('--accent'),
+      '--ofm-border': read('--dsw-alias-border-l1'),
+      '--ofm-radius': read('--r-3'),
     },
   }
 }
 
-/**
- * One page plugin, rendered in a sandboxed iframe.
- *
- * `sandbox="allow-scripts"` gives the frame an opaque origin: it cannot reach
- * this document, its storage, or its cookies. Everything it asks for crosses
- * the postMessage bridge, and this parent validates the sender and forwards
- * only the allowlisted RPC methods to the management API.
- */
-export function PluginPage({ page, onNotice }: { page: PluginPageRecord; onNotice?: (message: string) => void }) {
-  const frame = useRef<HTMLIFrameElement>(null)
-  const [height, setHeight] = useState(640)
-  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+type PluginPageProps = {
+  page: PluginPageRecord
+  onNotice?: (message: string) => void
+  onBack(): void
+}
+type FrameState = 'loading' | 'ready' | 'failed'
+
+export function PluginPage({ page, onNotice, onBack }: PluginPageProps) {
   const [generation, setGeneration] = useState(0)
-  /* An iframe fires `load` even for the host's 404 body, so `onLoad` alone can
-     never tell "loaded fine" from "the asset is gone" (a plugin uninstalled
-     while its page was open). The page bridge announces `ready` on boot; if it
-     never does, the frame shows the failure state instead of a spinner that
-     runs forever. */
-  const readyRef = useRef(false)
-
-  const post = (message: unknown) => {
-    frame.current?.contentWindow?.postMessage(message, '*')
+  const [status, setStatus] = useState<{ frameId: string; view: FrameState }>()
+  const refreshButton = useRef<HTMLButtonElement>(null)
+  const focusRefresh = useRef(false)
+  const frameId = JSON.stringify([page.pluginId, page.pageId, page.url, generation])
+  const view = status?.frameId === frameId ? status.view : 'loading'
+  const updateView = useCallback((next: FrameState) => setStatus({ frameId, view: next }), [frameId])
+  const retry = () => {
+    focusRefresh.current = true
+    setGeneration(current => current + 1)
   }
+  useLayoutEffect(() => {
+    if (!focusRefresh.current) return
+    focusRefresh.current = false
+    refreshButton.current?.focus({ preventScroll: true })
+  }, [generation])
+  return <section className="plugin-page" data-testid="plugin-page">
+    <PageHeader title={page.title.trim() || t('nav.pluginPage')}
+      description={page.description || `${page.pluginId} · v${page.version}`}
+      actions={<Button ref={refreshButton} variant="ghost" busy={view === 'loading'}
+        aria-busy={view === 'loading'} onClick={retry}><RefreshCw aria-hidden="true" />{t('action.refresh')}</Button>} />
+    <p className={view === 'loading' ? 'plugin-page-pending' : 'ui-sr-only'} role="status" aria-atomic="true">
+      {view === 'loading' ? t('atlas.pluginWaiting') : ''}
+    </p>
+    <div aria-busy={view === 'loading'} data-testid="plugin-page-content">
+      <PluginFrame key={frameId} page={page} onNotice={onNotice} onBack={onBack} onStateChange={updateView} />
+    </div>
+  </section>
+}
 
-  const sendTheme = () => post(themeMessage())
+function PluginFrame({ page, onNotice, onBack, onStateChange }: PluginPageProps & {
+  onStateChange(state: FrameState): void
+}) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const notify = useRef(onNotice)
+  notify.current = onNotice
+  const [height, setHeight] = useState(640)
+  const [state, setState] = useState<FrameState>('loading')
+  const failed = state === 'failed'
 
-  useEffect(() => {
-    const target = frame.current
-    if (target === null) return
-    readyRef.current = false
-    const deadline = window.setTimeout(() => { if (!readyRef.current) setState('failed') }, 10_000)
+  useLayoutEffect(() => {
+    const target = frame.current?.contentWindow
+    if (failed || !target) return
+    const lifetime = new AbortController()
+    const post = (message: unknown) => { if (!lifetime.signal.aborted) target.postMessage(message, '*') }
+
+    // A successful iframe load can still be an HTTP 404 document. Only the page bridge
+    // can confirm it is ready. Reset this deadline and the RPC lifetime for each frame.
+    const deadline = window.setTimeout(() => {
+      setState('failed')
+      onStateChange('failed')
+    }, 10_000)
     const onMessage = async (event: MessageEvent) => {
-      if (event.source !== target.contentWindow) return
+      if (lifetime.signal.aborted || event.source !== target) return
       const data = event.data
       if (data === null || typeof data !== 'object' || data.__ofm !== 1) return
       if (data.type === 'ready') {
-        readyRef.current = true
         window.clearTimeout(deadline)
         setState('ready')
-        sendTheme()
+        onStateChange('ready')
+        post(themeMessage())
         return
       }
       if (data.type === 'resize') {
@@ -81,65 +109,50 @@ export function PluginPage({ page, onNotice }: { page: PluginPageRecord; onNotic
         return
       }
       if (data.type === 'notify') {
-        onNotice?.(String(data.message ?? '').slice(0, 200))
+        notify.current?.(String(data.message ?? '').slice(0, 200))
         return
       }
       if (data.type !== 'rpc') return
       const id = Number(data.id)
-      const method = String(data.method ?? '')
       if (!Number.isInteger(id)) return
       try {
-        const response = await fetch('/api/management/plugins/page-rpc', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            pluginId: page.pluginId,
-            pageId: page.pageId,
-            method,
-            params: data.params !== null && typeof data.params === 'object' ? data.params : {},
-          }),
-        })
-        const value = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(String(value?.error ?? `页面请求失败（${response.status}）`))
+        const value = await management<{ result?: unknown }>('/plugins/page-rpc', {
+          pluginId: page.pluginId,
+          pageId: page.pageId,
+          method: String(data.method ?? ''),
+          params: data.params !== null && typeof data.params === 'object' ? data.params : {},
+        }, lifetime.signal)
         post({ __ofm: 1, type: 'rpc-reply', id, ok: true, result: value.result ?? null })
       } catch (reason) {
-        post({ __ofm: 1, type: 'rpc-reply', id, ok: false, error: reason instanceof Error ? reason.message : '页面请求失败' })
+        post({ __ofm: 1, type: 'rpc-reply', id, ok: false, error: failureMessage(reason) })
       }
     }
     window.addEventListener('message', onMessage)
-    const observer = new MutationObserver(() => sendTheme())
+    const observer = new MutationObserver(() => post(themeMessage()))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
+      lifetime.abort()
       window.clearTimeout(deadline)
       window.removeEventListener('message', onMessage)
       observer.disconnect()
     }
-  }, [page.pluginId, page.pageId, generation])
+  }, [failed, page.pluginId, page.pageId, onStateChange])
 
-  return <section className="plugin-page" data-testid="plugin-page">
-    <header className="plugin-page-header">
-      <div><span className="eyebrow">PLUGIN PAGE</span><h1>{page.title}</h1><p>{page.pluginId} · v{page.version}{page.description ? ` · ${page.description}` : ''}</p></div>
-      <div className="plugin-actions">
-        <Button variant="ghost" onClick={() => { setState('loading'); setGeneration(current => current + 1) }}><RefreshCw size={14} />重新加载</Button>
-      </div>
-    </header>
-    {state === 'failed'
-      ? <div className="plugin-page-fallback" role="alert"><AlertCircle size={18} /><div><strong>插件页面未能加载</strong><p>页面文件可能已被卸载或完整性校验失败。可以回到插件中心重新安装。</p></div></div>
-      : <div className="plugin-page-frame">
-        {state === 'loading' && <p className="plugin-page-loading" role="status"><Loader2 className="spin" size={16} />正在加载插件页面…</p>}
-        <iframe
-          key={`${page.id}:${generation}`}
-          ref={frame}
-          title={page.title}
-          src={page.url}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          style={{ height: `${height}px` }}
-          onLoad={() => sendTheme()}
-          onError={() => setState('failed')}
-        />
-      </div>}
-  </section>
+  return <>
+    {failed ? <PageState heading="h2" layout="inset" kind="error" title={t('atlas.pluginLoadFailed')} detail={t('atlas.pluginLoadDetail')}
+      actions={<Button variant="ghost" onClick={onBack}>{t('atlas.backPlugins')}</Button>} />
+    : <div className="plugin-page-frame" data-state={state}>
+    <iframe
+      ref={frame}
+      title={page.title.trim() || t('nav.pluginPage')}
+      src={page.url}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      style={{ height: `${height}px` }}
+      hidden={state !== 'ready'}
+      onLoad={event => event.currentTarget.contentWindow?.postMessage(themeMessage(), '*')}
+      onError={() => { setState('failed'); onStateChange('failed') }}
+    />
+    </div>}
+  </>
 }

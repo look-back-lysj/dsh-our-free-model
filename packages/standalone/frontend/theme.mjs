@@ -1,7 +1,15 @@
-// 由本地外部模块初始化主题，遵守管理页禁止内联脚本的 CSP。
-let saved
-try { saved = localStorage.getItem('ofm-theme') } catch {
-  // 存储不可用时仍可按系统偏好展示页面。
-}
-document.documentElement.dataset.theme = saved === 'dark' || saved === 'light'
-  ? saved : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+// 外部模块在 React 挂载前应用偏好，符合管理页 CSP。
+let savedTheme, savedMotion
+try {
+  savedTheme = localStorage.getItem('ofm-theme')
+  savedMotion = localStorage.getItem('ofm-motion')
+} catch { /* 存储不可用时跟随系统。 */ }
+const root = document.documentElement
+const colors = window.matchMedia('(prefers-color-scheme: dark)')
+const useSavedTheme = savedTheme === 'dark' || savedTheme === 'light'
+root.dataset.themeSource = useSavedTheme ? 'user' : 'system'
+root.dataset.theme = useSavedTheme ? savedTheme : colors.matches ? 'dark' : 'light'
+root.dataset.motion = savedMotion === 'off' ? 'off' : 'on'
+colors.addEventListener?.('change', event => {
+  if (root.dataset.themeSource === 'system') root.dataset.theme = event.matches ? 'dark' : 'light'
+})
