@@ -13,7 +13,10 @@
   --type-label: 550 12px/18px var(--font-sans);
   --type-mark: 550 11px/16px var(--mono-font);
   --type-code: 400 12px/18px var(--mono-font);
+  --type-axis: 400 12px/18px var(--font-sans);
+  --type-measure: 650 24px/32px var(--font-sans);
   --tracking-heading: -0.018em;
+  --tracking-measure: -0.025em;
   --tracking-mark: 0.08em;
 
   --s-1: 4px;
@@ -49,10 +52,26 @@
   --chart-min: 352px;
   --chart-height: 224px;
   --chart-height-compact: 176px;
+  --overview-chart-height: 128px;
+  --overview-chart-height-medium: 104px;
+  --overview-chart-height-compact: 96px;
+  --overview-selected-point-size: 10px;
+  --overview-refresh-min-width: 108px;
+  --overview-measure: 928px;
+  --command-results-height: 248px;
   --sheet-height: 84dvh;
+  --frame-side: var(--s-6);
+  --frame-vertical: var(--s-5);
   --atlas-workspace: var(--bg-1);
   --atlas-group: var(--bg-0);
   --atlas-chart: var(--bg-2);
+  --rail-surface: var(--bg-4);
+  --rail-ink: var(--fg-1);
+  --context-surface: var(--bg-3);
+  --service-surface: color-mix(in srgb, var(--bg-0) 68%, var(--bg-1));
+  --control-fill: var(--bg-2);
+  --hover-surface: color-mix(in srgb, var(--bg-1) 50%, var(--bg-3));
+  --selected-neutral: var(--bg-4);
   --z-content: 1;
   --z-sticky: 10;
   --z-mask: 100;
@@ -118,6 +137,10 @@
   --atlas-workspace: var(--bg-1);
   --atlas-group: var(--bg-2);
   --atlas-chart: var(--bg-2);
+  --rail-ink: color-mix(in srgb, var(--fg-2) 90%, var(--fg-1));
+  --context-surface: color-mix(in srgb, var(--bg-3) 45%, var(--bg-2));
+  --service-surface: color-mix(in srgb, var(--bg-2) 75%, var(--bg-1));
+  --hover-surface: color-mix(in srgb, var(--bg-2) 54%, var(--bg-3));
   --mask: rgb(0 0 0 / 64%);
   --shadow-1: 0 2px 8px rgb(0 0 0 / 28%);
   --shadow-2: 0 12px 40px rgb(0 0 0 / 50%);
@@ -128,6 +151,7 @@
 :root {
   --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
   --accent-hover: color-mix(in srgb, var(--accent) 90%, var(--accent-ink));
+  --overview-accent-hover: color-mix(in srgb, var(--accent) 92%, var(--fg-0));
   --accent-line: color-mix(in srgb, var(--accent) 32%, transparent);
   --ok-soft: color-mix(in srgb, var(--ok) 10%, transparent);
   --ok-line: color-mix(in srgb, var(--ok) 30%, transparent);
@@ -136,6 +160,10 @@
   --err-soft: color-mix(in srgb, var(--err) 10%, transparent);
   --err-line: color-mix(in srgb, var(--err) 30%, transparent);
   --focus-ring: var(--accent);
+  --disabled-ink: var(--fg-2);
+  --disabled-fill: var(--atlas-group);
+  --trend-ink: var(--fg-2);
+  --raised-surface: var(--bg-2);
   --control-press: color-mix(in srgb, var(--accent) 83%, var(--fg-0));
   --button-secondary-hover: color-mix(in srgb, var(--bg-1) 75%, var(--bg-3));
   --chart-bar: color-mix(in srgb, var(--accent) 60%, var(--fg-2));
