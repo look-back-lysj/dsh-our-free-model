@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { AppShell } from './components/shell'
 import type { ServiceState } from './components/shell'
 import { AccessLayout, LoadingScreen, LoginScreen } from './components/access'
@@ -61,7 +61,7 @@ function connectionFailure(error: unknown): Unavailable {
   if (navigator.onLine === false) return 'offline'
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   const status = statusOf(error)
-  if (error instanceof TypeError || error instanceof Error && error.name === 'TimeoutError') return local ? 'local' : 'remote'
+  if (error instanceof TypeError) return local ? 'local' : 'remote'
   if (!local && (status === 502 || status === 504)) return 'remote'
   return 'unreachable'
 }
@@ -128,7 +128,9 @@ function App() {
   const [stats, setStats] = useState<Stats>()
   const [statsIssue, setStatsIssue] = useState<StatsIssue>()
   const [connection, setConnection] = useState<Unavailable>()
+  const [connectionTimedOut, setConnectionTimedOut] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
+  const [checkingUsage, setCheckingUsage] = useState(false)
   const [lastSync, setLastSync] = useState<number>()
   const [requestedPage, setRequestedPage] = useState<Page | undefined>(() => hashPage(location.hash))
   const [visited, setVisited] = useState<Page[]>([])
@@ -169,6 +171,11 @@ function App() {
     setStatsIssue(undefined)
     setAccessDenied(false)
     setConnection(undefined)
+    setConnectionTimedOut(false)
+    setCheckingUsage(false)
+    setReconnecting(false)
+    recoveryFocus.current = false
+    usageRetryFocus.current = undefined
     setLastSync(undefined)
     setVisited([])
     setModelsPrepared(false)
@@ -207,6 +214,7 @@ function App() {
           setMode('disconnected')
         } else {
           setAccessDenied(false)
+          setConnectionTimedOut(summaryResult.reason?.name === 'TimeoutError')
           setConnection(connectionFailure(summaryResult.reason))
           if (!authenticated.current) setMode('disconnected')
         }
@@ -225,6 +233,7 @@ function App() {
       setLastSync(Date.now())
       setAccessDenied(false)
       setConnection(undefined)
+      setConnectionTimedOut(false)
       setMode('ready')
       return issue ?? 'complete'
     }).finally(() => { if (loadInFlight.current === pending) loadInFlight.current = undefined })
@@ -236,11 +245,24 @@ function App() {
     void loadData().catch(() => { /* 当前连接状态由 loadData 更新。 */ })
   }
 
+  function retryConnection(event: MouseEvent<HTMLButtonElement>) {
+    if (reconnecting) return
+    recoveryFocus.current = document.activeElement === event.currentTarget
+    const epoch = sessionGeneration()
+    setReconnecting(true)
+    void loadData().catch(() => undefined).finally(() => {
+      if (epoch === sessionGeneration()) setReconnecting(false)
+    })
+  }
+
   function retryUsage(trigger: HTMLButtonElement) {
+    const epoch = sessionGeneration()
+    setCheckingUsage(true)
     const retry = document.activeElement === trigger ? { page, trigger } : undefined
     usageRetryFocus.current = retry
     void loadData().catch(() => undefined).then(result => {
       if (result !== 'complete' && usageRetryFocus.current === retry) usageRetryFocus.current = undefined
+      if (epoch === sessionGeneration()) setCheckingUsage(false)
     })
   }
 
@@ -404,10 +426,14 @@ function App() {
   }, [mode, page, missingPlugin, requestedPage])
 
   useLayoutEffect(() => {
-    if (connection !== undefined || !recoveryFocus.current) return
+    if (mode !== 'ready' || connection || !recoveryFocus.current) return
     recoveryFocus.current = false
-    document.querySelector<HTMLElement>('.atlas-search-button')?.focus({ preventScroll: true })
-  }, [connection])
+    if (document.activeElement === document.body) {
+      const command = document.querySelector<HTMLElement>('.atlas-search-button')
+      if (command?.getClientRects().length) command.focus({ preventScroll: true })
+      else focusPageHeading()
+    }
+  }, [connection, mode])
 
   useLayoutEffect(() => {
     const retry = usageRetryFocus.current
@@ -477,15 +503,18 @@ function App() {
     }} />
   if (mode === 'disconnected' || !summary) {
     const unavailable = connection ?? 'unreachable'
-    const unavailableKind = unavailable === 'local' ? 'local' : unavailable === 'remote' ? 'remote' : 'offline'
-    return <AccessLayout>{accessDenied
+    const timedOut = connectionTimedOut && unavailable === 'unreachable'
+    const unavailableKind = timedOut ? 'timeout' : unavailable === 'unreachable' ? 'unavailable' : unavailable
+    const reconnectAnnouncement = reconnecting ? t('atlas.reconnecting') : undefined
+    return <AccessLayout><LiveRegion notice={reconnectAnnouncement} />{accessDenied
       ? <PageState kind="permission" context={t('atlas.accessContext')} title={t('atlas.permission')} detail={t('atlas.bootPermissionDetail')} focus
         actions={<>
           <Button onClick={() => enterLogin(t('atlas.loginOwner'))}>{t('atlas.switchLogin')}</Button>
-          <Button variant="outline" onClick={() => { setMode('loading'); recover() }}>{t('atlas.checkPermission')}</Button>
+          <Button variant="outline" busy={reconnecting} onClick={retryConnection}>{t('atlas.checkPermission')}</Button>
         </>} />
-      : <PageState kind={unavailableKind} context={t('atlas.accessContext')} title={t('atlas.state.' + unavailable)} detail={t('atlas.detail.' + unavailable)}
-        actions={<Button onClick={() => { setMode('loading'); recover() }}>{t('atlas.reconnect')}</Button>} />}</AccessLayout>
+      : <PageState kind={unavailableKind} context={t('atlas.accessContext')}
+        title={t(timedOut ? 'atlas.connectionTimeout' : 'atlas.state.' + unavailable)} detail={t(timedOut ? 'manage.timeout' : 'atlas.detail.' + unavailable)}
+        actions={<Button busy={reconnecting} onClick={retryConnection}>{t('atlas.reconnect')}</Button>} />}</AccessLayout>
   }
 
   const pluginPage = !missingPlugin && !isCorePage(page) && pluginPages.find(entry => entry.id === page)
@@ -495,6 +524,7 @@ function App() {
   const statsPermission = statsIssue === 'permission'
   const statsStale = Boolean(statsIssue || connection)
   const cachedUsageNotice = statsIssue === 'read' && stats && statsPage && !connection ? t('atlas.statsCached') : undefined
+  const usageRetryLabel = checkingUsage ? t('atlas.statsRetrying') : cachedUsageNotice
   let content: ReactNode
   if (missingPlugin) content = <PageState kind="empty" context={t('nav.plugins')} title={t('atlas.pluginGone')} detail={t('atlas.pluginGoneDetail')} focus
     actions={<Button onClick={backToPlugins}>{t('atlas.backPlugins')}</Button>} />
@@ -503,7 +533,7 @@ function App() {
   else if (usageUnavailable) content = <PageState kind={statsPermission ? 'permission' : 'error'}
     context={t('nav.usage')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
     detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
-    actions={<><Button onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>
+    actions={<><Button busy={checkingUsage} onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>
       {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
   else if (pluginPage) content = <PluginPage key={page} page={pluginPage} onNotice={message => setNotice({ message })} onBack={backToPlugins} />
   else switch (page) {
@@ -525,14 +555,23 @@ function App() {
   }
 
   const service = connection ?? (summary.settings.enabled === false ? 'paused' : 'online')
-  const networkNotice = connection ? t('atlas.state.' + connection) : ''
+  const timedOut = connectionTimedOut && connection === 'unreachable'
+  const networkNotice = connection ? t(timedOut ? 'atlas.connectionTimeout' : 'atlas.state.' + connection) : ''
+  const connectionDetail = connection ? t(timedOut ? 'manage.timeout' : 'atlas.detail.' + connection) : ''
   const syncNote = lastSync === undefined ? undefined : t.format('atlas.syncAt', {
     time: new Intl.DateTimeFormat(numLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(lastSync),
   })
 
+  // B 批壳层从现有状态接收通知，当前分支也可以独立构建。
+  const shellNotifications = {
+    notifications: {
+      title: t('atlas.notifications'), empty: t('atlas.notificationsEmpty'),
+      messages: [networkNotice, error, cachedUsageNotice].filter((message): message is string => Boolean(message)),
+    },
+  }
   const visibleNotice = missingPlugin && notice?.refreshSuccess ? undefined : notice
 
-  return <AppShell page={page} summary={summary} navigation={navigation} service={service}
+  return <AppShell {...shellNotifications} page={page} summary={summary} navigation={navigation} service={service}
     onNavigate={navigate} onDisclaimer={returnFocus => {
       disclaimerReturnFocus.current = returnFocus
       setDisclaimerOpen(true)
@@ -540,23 +579,21 @@ function App() {
     onLogout={() => logout().catch(reportError)}
     onRefresh={() => void refresh()}
     onCopy={() => void copy(`${summary.baseUrl}/v1`).catch(reportError)}>
-    <LiveRegion notice={visibleNotice?.message ?? cachedUsageNotice} alert={error || networkNotice} />
+    <LiveRegion notice={reconnecting ? t('atlas.reconnecting') : visibleNotice?.message ?? usageRetryLabel}
+      alert={error || networkNotice} />
     <div className="page">
       {visibleNotice && <Toast message={visibleNotice.message} tone={visibleNotice.tone} onClose={closeNotice} />}
       {connection && <InlineNotice tone="warning" className="atlas-connection-notice"
         onFocusCapture={() => { recoveryFocus.current = true }}
         onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) recoveryFocus.current = false }}
-        actions={<Button variant="ghost" busy={reconnecting} onClick={() => {
-          setReconnecting(true)
-          void loadData().catch(() => {}).finally(() => setReconnecting(false))
-        }}>{t('atlas.reconnect')}</Button>}>
-        <strong>{networkNotice}</strong><p>{syncNote ?? t('atlas.detail.' + connection)}</p>
+        data-connection={connection} actions={<Button variant="ghost" busy={reconnecting} onClick={retryConnection}>{t('atlas.reconnect')}</Button>}>
+        <strong>{networkNotice}</strong><p>{connectionDetail}{syncNote && <> · {syncNote}</>}</p>
       </InlineNotice>}
       {summary.networkMode === 'fixture' && <InlineNotice className="test-mode-notice">{t('notice.fixtureMode')}</InlineNotice>}
       {error && <InlineNotice tone="error" className="error-notice"
-        actions={<Button variant="ghost" onClick={() => setError('')}>{t('action.close')}</Button>}>{error}</InlineNotice>}
-      {cachedUsageNotice && <InlineNotice tone="warning"
-        actions={<Button variant="ghost" onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
+        actions={<Button variant="ghost" onClick={() => { focusPageHeading(); setError('') }}>{t('action.close')}</Button>}>{error}</InlineNotice>}
+      {cachedUsageNotice && <InlineNotice tone="warning" className="atlas-partial-notice"
+        actions={<Button variant="ghost" busy={checkingUsage} onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
       {content && <div className="page-stage" key={missingPlugin ? requestedPage : page}>{content}</div>}
       {CACHED_PAGES.map(name => {
         const active = name === page && !blockedPage

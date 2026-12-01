@@ -9,5 +9,9 @@
   font-size: 0.95em;
 }
 
-/* 进度条在深色下需要自己的一层底：原生 <progress> 的默认轨道不跟主题 */
-.desktop-update-progress progress { color-scheme: light dark; }
+.desktop-update-progress .ui-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+}
+.desktop-update-error { margin-block: var(--s-4) 0; }

@@ -32,7 +32,7 @@ const react = {
   useMemo(factory) { index++; return factory() },
   useEffect(effect, deps) {
     const at = index++, previous = slots[at]
-    if (previous?.deps.length === deps.length && deps.every((value, i) => value === previous.deps[i])) return
+    if (deps && previous?.deps?.length === deps.length && deps.every((value, i) => value === previous.deps[i])) return
     const next = { deps }
     slots[at] = next
     effects.push(() => { previous?.cleanup?.(); next.cleanup = effect() })

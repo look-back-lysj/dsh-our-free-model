@@ -10,9 +10,15 @@ import { buildStats } from '../src/core/stats.js'
 
 assert.equal(getLocale(), 'zh')
 assert.deepEqual(Object.keys(DICT.zh).sort(), Object.keys(DICT.en).sort())
-for (const [key, value] of Object.entries(DICT.zh)) assert.ok(value.trim(), `中文词条缺失：${key}`)
+for (const [key, value] of Object.entries(DICT.zh)) {
+  assert.ok(value.trim(), `中文词条缺失：${key}`)
+  const slots = text => [...new Set(text.match(/\{\w+\}/g))].sort()
+  if (/^(atlas\.(?:reconnect|connectionTimeout|statsRetrying|pluginReady)|upd\.)/.test(key)) {
+    assert.deepEqual(slots(value), slots(DICT.en[key]), key)
+  }
+}
 const files = ['app.tsx', 'navigation.ts', 'components/access.tsx', 'components/command-palette.tsx',
-  'components/dialog.tsx', 'components/disclaimer-dialog.tsx', 'components/shell.tsx', 'components/ui.tsx', 'components/overview.tsx', 'components/workbench-dialog.tsx', 'plugin-page.tsx', 'plugins.tsx']
+  'components/dialog.tsx', 'components/disclaimer-dialog.tsx', 'components/shell.tsx', 'components/ui.tsx', 'components/overview.tsx', 'components/workbench-dialog.tsx', 'plugin-page.tsx', 'desktop-update.tsx', 'plugins.tsx']
 for (const file of files) {
   const source = fs.readFileSync(new URL(`../packages/standalone/frontend/${file}`, import.meta.url), 'utf8')
   for (const [, key] of source.matchAll(/\b(?:t(?:\.format)?\(|key: )'([\w.]+)'(?!\s*\+)/g)) {
@@ -50,6 +56,9 @@ async function scenario(options, run) {
   await context.addInitScript(({ sponsorKey, day }) => {
     if (window.top === window) { localStorage.setItem('ofm-lang', 'invalid'); localStorage.setItem(sponsorKey, day) }
   }, { sponsorKey: SPONSOR_DAY_KEY, day: sponsorLocalDay() })
+  if (state.desktopUpdate) await context.addInitScript(() => {
+    window.__TAURI__ = { core: { invoke: async () => { throw new Error('Synthetic install failure') } } }
+  })
   const page = await context.newPage()
   page.setDefaultTimeout(7000)
   const errors = []
@@ -71,6 +80,11 @@ async function scenario(options, run) {
         catalog: [], dataDir: 'isolated', settings: { ...settings, enabled: !state.paused },
         channels: { state: 'ready' }, plugins: { pages: state.plugins } })
       case '/stats': return reply(buildStats({}, []))
+      case '/desktop-update': return reply(state.desktopUpdate)
+      case '/desktop-update/download':
+        state.downloads = (state.downloads ?? 0) + 1
+        Object.assign(state.desktopUpdate, { phase: 'downloading', received: 0, total: 0, error: '' })
+        return reply(state.desktopUpdate)
       case '/disclaimer': return reply({ acknowledged: true })
       case '/logout': state.authenticated = false; return reply({ ok: true })
       case '/plugins': return state.denied ? reply({ error: 'Forbidden' }, 403)
@@ -324,8 +338,45 @@ try {
     assert.equal(await page.locator('#login-key').getAttribute('aria-invalid'), 'true')
     await focusIs(page, page.locator('#login-key'))
     assert.equal(await page.locator('#login-error').innerText(), '登录令牌无效')
+    assert.equal(await page.locator('#login-key').inputValue(), '')
   })
   console.log('ok  中文 403、切换登录、冷启动网络故障恢复、系统减少动效和字段说明')
+  await scenario({ viewport: { width: 390, height: 436 }, desktopUpdate: {
+    currentVersion: '2.9.1', supported: true, phase: 'idle', available: true, checkedAt: 1,
+    latest: { version: '2.9.2', size: 4 * 1024 * 1024 }, received: 0, total: 0, error: '',
+  } }, async (page, _context, state) => {
+    await page.goto(origin + '/#/updates')
+    const update = page.getByTestId('desktop-update-ready')
+    const download = update.getByRole('button', { name: /^下载更新/ })
+    const region = update.getByRole('status')
+    const progress = update.getByRole('progressbar', { name: '更新下载进度' })
+    await download.waitFor()
+    await assertLayout(page, update)
+    await download.focus()
+    const idleBox = await download.boundingBox()
+    await download.press('Enter')
+    await progress.waitFor()
+    await focusIs(page, download)
+    await download.press('Enter')
+    assert.equal(state.downloads, 1)
+    assert.equal((await download.boundingBox()).width, idleBox.width)
+    assert.equal(await progress.getAttribute('value'), null)
+    assert.equal(await region.count(), 1)
+    assert.match(await region.innerText(), /正在确认安装包大小/)
+    Object.assign(state.desktopUpdate, { received: 1048576, total: 4194304 })
+    await page.waitForFunction(() => document.querySelector('progress')?.getAttribute('value') === '25')
+    assert.match(await region.innerText(), /20%/)
+    assert.match(await update.locator('.ui-progress').innerText(), /25% · 1 MB \/ 4 MB/)
+    Object.assign(state.desktopUpdate, { phase: 'error', error: 'raw internal detail', errorCode: 'UPDATE_TIMEOUT' })
+    await update.getByRole('alert').filter({ hasText: '更新源响应超时' }).waitFor()
+    assert.equal(await update.getByText('raw internal detail').count(), 0)
+    await focusIs(page, download)
+    Object.assign(state.desktopUpdate, { phase: 'ready', error: '' })
+    const install = update.getByRole('button', { name: '退出并安装' })
+    await install.waitFor()
+    await focusIs(page, install)
+  })
+  console.log('ok  390×436 下载原位、未知→已知进度、单一播报、中文错误、原位重试和就绪归焦')
 } finally {
   await browser?.close()
   management.dispose()

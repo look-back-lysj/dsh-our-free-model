@@ -8,29 +8,30 @@ const REPO = 'Ebony-Vinyl/dsh-our-free-model'
 const MAX_INSTALLER = 256 * 1024 * 1024
 const allowedHosts = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'])
 class UpdateError extends Error {
-  constructor(message, statusCode) {
+  constructor(message, statusCode, code) {
     super(message)
     this.statusCode = statusCode
+    this.code = code
   }
 }
-const fail = (message, statusCode = 400) => new UpdateError(message, statusCode)
+const fail = (message, statusCode = 400, code) => new UpdateError(message, statusCode, code)
 const interruptedCodes = new Set(['UND_ERR_SOCKET', 'ECONNRESET', 'ECONNABORTED', 'EPIPE'])
 const cacheErrorCodes = new Set(['EACCES', 'EPERM', 'ENOSPC', 'ENOTDIR', 'EROFS', 'EIO', 'EBUSY', 'EMFILE', 'ENFILE'])
 
 function updateFailure(error) {
   const code = error?.cause?.code ?? error?.code
-  if (error instanceof UpdateError) return { error: error.message }
+  if (error instanceof UpdateError) return { error: error.message, errorCode: error.code }
   if (error?.name === 'AbortError') return { error: '更新操作已停止，请重试。' }
   if (error?.name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT') {
-    return { error: '更新源响应超时，请稍后重试。' }
+    return { error: '更新源响应超时，请稍后重试。', errorCode: 'UPDATE_TIMEOUT' }
   }
   if (error?.message === 'terminated' || interruptedCodes.has(code)) {
     return { error: '更新连接中断。请检查网络后重试下载，或重新检查更新。', errorCode: 'UPDATE_CONNECTION_INTERRUPTED' }
   }
   if (error instanceof SyntaxError) return { error: '官方更新信息格式无效，请稍后重试。' }
-  if (error?.message === 'fetch failed') return { error: '无法连接官方更新源，请检查网络后重试。' }
+  if (error?.message === 'fetch failed') return { error: '无法连接官方更新源，请检查网络后重试。', errorCode: 'UPDATE_SOURCE_UNAVAILABLE' }
   if (cacheErrorCodes.has(error?.code)) {
-    return { error: '无法读写更新缓存，请检查磁盘空间与目录权限后重试。' }
+    return { error: '无法读写更新缓存，请检查磁盘空间与目录权限后重试。', errorCode: 'UPDATE_CACHE_UNAVAILABLE' }
   }
   return { error: '桌面更新遇到未知问题。请重新检查更新后重试。', errorCode: 'UPDATE_FAILED' }
 }
@@ -69,7 +70,7 @@ export function selectDesktopRelease(releases, arch = 'x64') {
 export function installerChecksum(text, name) {
   const values = text.split(/\r?\n/).map(line => /^([a-f\d]{64})[ \t]+\*?([^\r\n]+)$/i.exec(line))
     .filter(row => row && row[2] === name).map(row => row[1].toLowerCase())
-  if (values.length !== 1) throw fail('官方校验文件中缺少唯一的安装包 SHA-256')
+  if (values.length !== 1) throw fail('官方校验文件中缺少唯一的安装包 SHA-256', 400, 'UPDATE_VERIFICATION_FAILED')
   return values[0]
 }
 
@@ -83,7 +84,7 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
     const stat = fs.lstatSync(file)
     if (stat.isFile() && stat.size < 16384) {
       const result = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
-      if (result.ok === false) snapshot = { ...snapshot, phase: 'error', error: '上次更新安装未完成，请重新检查更新。' }
+      if (result.ok === false) snapshot = { ...snapshot, phase: 'error', error: '上次更新安装未完成，请重新检查更新。', errorCode: 'UPDATE_PREVIOUS_INSTALL_FAILED' }
     }
   } catch { /* 没有安装记录或记录不完整时，仍允许检查更新。 */ }
   let candidate = null, active = null, controller = null, closed = false
@@ -161,15 +162,15 @@ export function createDesktopUpdater({ dataDir, version, platform = process.plat
             handle = await open(partial, 'wx', 0o600)
             const response = await request(selected.installerURL)
             const declared = response.headers.get('content-length')
-            if (declared !== null && Number(declared) !== selected.size) { await response.body?.cancel(); throw fail('安装包大小与官方发布记录不一致') }
+            if (declared !== null && Number(declared) !== selected.size) { await response.body?.cancel(); throw fail('安装包大小与官方发布记录不一致', 400, 'UPDATE_VERIFICATION_FAILED') }
             let size = 0; const digest = crypto.createHash('sha256')
             for await (const chunk of response.body) {
               size += chunk.length
-              if (size > selected.size || size > MAX_INSTALLER) throw fail('安装包超过预期大小')
+              if (size > selected.size || size > MAX_INSTALLER) throw fail('安装包超过预期大小', 400, 'UPDATE_VERIFICATION_FAILED')
               await handle.writeFile(chunk); digest.update(chunk)
               snapshot = { ...snapshot, received: size }
             }
-            if (size !== selected.size || digest.digest('hex') !== checksum) throw fail('安装包 SHA-256 校验失败，当前应用未被修改')
+            if (size !== selected.size || digest.digest('hex') !== checksum) throw fail('安装包 SHA-256 校验失败，当前应用未被修改', 400, 'UPDATE_VERIFICATION_FAILED')
             await handle.sync(); await handle.close(); handle = null
             await rename(partial, target)
           } finally { await handle?.close(); await unlink(partial).catch(error => { if (error.code !== 'ENOENT') throw error }) }

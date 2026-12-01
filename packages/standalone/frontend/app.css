@@ -59,3 +59,10 @@
   overflow-wrap: anywhere;
 }
 
+
+.login-progress {
+  margin-block-start: var(--s-3);
+  color: var(--fg-1);
+  font: var(--type-compact);
+}
+.atlas-partial-notice > .ui-inline-message { flex-basis: min(var(--form-measure), 50%); }

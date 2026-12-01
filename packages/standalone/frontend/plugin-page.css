@@ -1,12 +1,20 @@
 .plugin-page { min-width: 0; }
 .plugin-page-frame { min-width: 0; overflow: clip; }
 .plugin-page-pending {
-  min-block-size: calc(var(--s-8) * 4);
   margin: 0;
   padding: var(--s-3) 0;
   color: var(--fg-1);
   font: var(--type-body);
 }
+.plugin-page-placeholder {
+  min-block-size: calc(var(--s-8) * 4);
+  padding: var(--s-4);
+  border: var(--hairline) solid var(--line-1);
+  border-radius: var(--r-3);
+  background: var(--atlas-group);
+}
+.plugin-page-placeholder .ui-skeleton-layout { border: 0; margin: 0; padding: 0; }
+.plugin-page-frame iframe[hidden] { display: none; }
 .plugin-page-frame iframe {
   display: block;
   width: 100%;

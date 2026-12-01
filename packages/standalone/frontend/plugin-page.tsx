@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { Button, PageHeader, PageState } from './components/ui'
+import { Button, PageHeader, PageState, Skeleton } from './components/ui'
 import { t } from './i18n.mjs'
 import { failureMessage, management } from './management'
 import type { PluginPage as PluginPageRecord } from './types'
@@ -62,9 +62,10 @@ export function PluginPage({ page, onNotice, onBack }: PluginPageProps) {
       actions={<Button ref={refreshButton} variant="ghost" busy={view === 'loading'}
         aria-busy={view === 'loading'} onClick={retry}><RefreshCw aria-hidden="true" />{t('action.refresh')}</Button>} />
     <p className={view === 'loading' ? 'plugin-page-pending' : 'ui-sr-only'} role="status" aria-atomic="true">
-      {view === 'loading' ? t('atlas.pluginWaiting') : ''}
+      {view === 'loading' ? t('atlas.pluginWaiting') : view === 'ready' ? t('atlas.pluginReady') : ''}
     </p>
     <div aria-busy={view === 'loading'} data-testid="plugin-page-content">
+      {view === 'loading' && <div className="plugin-page-placeholder" aria-hidden="true"><Skeleton /></div>}
       <PluginFrame key={frameId} page={page} onNotice={onNotice} onBack={onBack} onStateChange={updateView} />
     </div>
   </section>

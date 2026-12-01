@@ -10,21 +10,37 @@ export const cn = (...values: ClassValue[]) => twMerge(clsx(values))
 type ButtonVariant = 'default' | 'outline' | 'ghost' | 'primary' | 'secondary' | 'danger'
 type ButtonSize = 'sm' | 'md' | 'lg' | 'icon'
 
-export const Button = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant; size?: ButtonSize; busy?: boolean; asChild?: boolean
-}>(function Button({ className, variant = 'default', size, busy = false, asChild = false, children, disabled, onClick, ...props }, ref) {
+}
+
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { className, variant = 'default', size, busy, asChild = false, children, disabled, onClick, onClickCapture,
+    'aria-disabled': ariaDisabled, 'aria-busy': ariaBusy, ...props }, ref
+) {
   const classes = cn('ui-button', `ui-button-${variant}`, size && `ui-button-${size}`, className)
-  if (asChild) return <Slot ref={ref} className={classes} aria-disabled={disabled || busy || undefined} aria-busy={busy || undefined}
-    onClick={event => {
-      if (disabled || busy) event.preventDefault()
-      else onClick?.(event as React.MouseEvent<HTMLButtonElement>)
-    }} {...props}>{children}</Slot>
-  return <button type="button" ref={ref} className={classes} disabled={disabled}
-    aria-disabled={busy || undefined} aria-busy={busy || undefined} data-busy={busy || undefined}
-    onClick={event => { if (busy) event.preventDefault(); else onClick?.(event) }} {...props}>
+  const blocked = disabled || busy || ariaDisabled === true || ariaDisabled === 'true'
+  const shared = {
+    ...props, ref, className: classes, 'data-busy': busy || undefined,
+    'aria-disabled': blocked || undefined, 'aria-busy': busy || ariaBusy,
+    onClickCapture(event: React.MouseEvent<HTMLButtonElement>) {
+      if (blocked) { event.preventDefault(); event.stopPropagation(); return }
+      onClickCapture?.(event)
+    },
+    onClick,
+  }
+  // Capture runs before the slotted link's click handler and before its default navigation.
+  if (asChild) return <Slot {...shared} tabIndex={disabled && !busy ? -1 : props.tabIndex}>{children}</Slot>
+  return <button type="button" {...shared} disabled={disabled && !busy}>
     <span className="ui-button-content">{children}</span>
-    {busy && <Spinner className="ui-button-spinner" aria-hidden="true" />}
+    {busy !== undefined && <Spinner className="ui-button-spinner" aria-hidden="true" />}
   </button>
+})
+
+export const IconButton = React.forwardRef<HTMLButtonElement, Omit<ButtonProps, 'size' | 'aria-label'> & {
+  'aria-label': string
+}>(function IconButton(props, ref) {
+  return <Button {...props} ref={ref} size="icon" />
 })
 
 export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }>(
@@ -46,8 +62,8 @@ export function Status({ tone = 'neutral', children }: { tone?: Tone; children: 
 }
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
-  function Input({ className, invalid, ...props }, ref) {
-    return <input ref={ref} aria-invalid={invalid || undefined} className={cn('ui-input', className)} {...props} />
+  function Input({ className, invalid, 'aria-invalid': ariaInvalid, ...props }, ref) {
+    return <input {...props} ref={ref} aria-invalid={invalid ?? ariaInvalid} className={cn('ui-input', className)} />
   })
 
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
@@ -58,8 +74,8 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     </span>
   })
 
-export function Field({ id, label, help, error, errorId, children }: {
-  id?: string; label: React.ReactNode; help?: React.ReactNode; error?: string; errorId?: string
+export function Field({ id, label, help, error, errorId, describedBy, children }: {
+  id?: string; label: React.ReactNode; help?: React.ReactNode; error?: string; errorId?: string; describedBy?: string
   children(props: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true }): React.ReactNode
 }) {
   const generated = React.useId()
@@ -67,7 +83,7 @@ export function Field({ id, label, help, error, errorId, children }: {
   const helpId = `${name}-help`, messageId = errorId ?? `${name}-error`
   return <div className="ui-field">
     <label htmlFor={name}>{label}</label>
-    {children({ id: name, 'aria-describedby': [help && helpId, error && messageId].filter(Boolean).join(' ') || undefined,
+    {children({ id: name, 'aria-describedby': [error && messageId, help && helpId, describedBy].filter(Boolean).join(' ') || undefined,
       'aria-invalid': error ? true : undefined })}
     {help && <p id={helpId}>{help}</p>}
     {error && <p id={messageId} className="ui-field-error">{error}</p>}
@@ -104,22 +120,26 @@ export function PageHeader({ eyebrow, title, description, actions, display, clas
 }
 
 const stateIcons = { loading: null, empty: PackageOpen, error: AlertCircle, permission: LockKeyhole, offline: WifiOff,
-  local: ServerOff, remote: CloudOff }
+  local: ServerOff, remote: CloudOff, unavailable: ServerOff, timeout: AlertCircle }
 
-export function PageState({ kind, title, detail, actions, heading = 'h1', focus = false, context, layout = 'group', skeleton = 'lines' }: {
+export function PageState({ kind, title, detail, actions, heading = 'h1', focus = false, context, layout = 'group', skeleton = 'lines', announce = true }: {
   kind: keyof typeof stateIcons; title: string; detail?: React.ReactNode; actions?: React.ReactNode
   heading?: 'h1' | 'h2'; focus?: boolean; context?: React.ReactNode; layout?: 'group' | 'inset'
-  skeleton?: 'lines' | 'access'
+  skeleton?: 'lines' | 'access'; announce?: boolean
 }) {
   const Heading = heading
   const Icon = stateIcons[kind]
   const titleId = React.useId()
   const titleRef = React.useRef<HTMLHeadingElement>(null)
-  React.useEffect(() => { if (focus) titleRef.current?.focus({ preventScroll: true }) }, [focus])
+  React.useLayoutEffect(() => {
+    if (focus && titleRef.current?.getClientRects().length) titleRef.current.focus({ preventScroll: true })
+  }, [focus, kind, title])
+  const urgent = kind === 'error' || kind === 'permission' || kind === 'timeout'
+  const role = !announce || focus ? undefined : urgent ? 'alert' : kind === 'loading' ? 'status' : undefined
   return <section className={`ui-page-state ui-page-state-${kind} ui-page-state-${layout}`} data-state={kind} aria-labelledby={titleId}>
     <div className="ui-state-body">
       <div className="ui-state-icon" aria-hidden="true">{Icon ? <Icon /> : <Spinner aria-hidden="true" />}</div>
-      <div className="ui-state-copy" role={kind === 'error' ? 'alert' : kind === 'loading' ? 'status' : undefined}>
+      <div className="ui-state-copy" role={role} aria-atomic={role ? true : undefined}>
         {context && <p className="ui-state-context">{context}</p>}
         <Heading id={titleId} ref={titleRef} tabIndex={focus ? -1 : undefined}>{title}</Heading>
         {detail && <p className="ui-state-detail">{detail}</p>}
@@ -149,7 +169,7 @@ export function InlineNotice({ tone = 'neutral', children, actions, className, .
 
 export function Toast({ message, tone = 'success', onClose }: { message: string; tone?: Tone; onClose(): void }) {
   return <div className="ui-toast"><InlineNotice tone={tone}
-    actions={<Button variant="ghost" size="icon" aria-label={t('action.close')} onClick={onClose}><X aria-hidden="true" /></Button>}>
+    actions={<IconButton variant="ghost" aria-label={t('action.close')} onClick={onClose}><X aria-hidden="true" /></IconButton>}>
     {message}
   </InlineNotice></div>
 }
@@ -158,19 +178,33 @@ export function Tooltip({ className, tip, children, placement = 'above', ...prop
   React.HTMLAttributes<HTMLSpanElement> & { tip: string; placement?: 'above' | 'below' }) {
   const id = React.useId()
   const [dismissed, setDismissed] = React.useState(false)
+  const [touch, setTouch] = React.useState(false)
   const root = React.useRef<HTMLSpanElement>(null)
   React.useEffect(() => {
     const dismissHint = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && root.current?.matches(':hover, :focus-within')) setDismissed(true)
+      if (event.key === 'Escape' && root.current?.matches(':hover, :focus-within, [data-touch]')) setDismissed(true)
+    }
+    const dismissOutside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setTouch(false)
     }
     document.addEventListener('keydown', dismissHint, true)
-    return () => document.removeEventListener('keydown', dismissHint, true)
+    document.addEventListener('pointerdown', dismissOutside, true)
+    return () => {
+      document.removeEventListener('keydown', dismissHint, true)
+      document.removeEventListener('pointerdown', dismissOutside, true)
+    }
   }, [])
+  const child = React.isValidElement<{ 'aria-describedby'?: string }>(children) ? children : undefined
+  const description = [child?.props['aria-describedby'], id].filter(Boolean).join(' ')
   return <span {...props} ref={root} className={cn('ui-tooltip', className)} data-placement={placement}
-    data-dismissed={dismissed || undefined}
-    onPointerEnter={() => setDismissed(false)}
-    onFocus={() => setDismissed(false)}>
-    <Slot aria-describedby={id}>{children}</Slot>
+    data-dismissed={dismissed || undefined} data-touch={touch || undefined}
+    onPointerEnter={event => { setDismissed(false); props.onPointerEnter?.(event) }}
+    onPointerUp={event => {
+      if (event.pointerType === 'touch') { setTouch(true); setDismissed(false) }
+      props.onPointerUp?.(event)
+    }}
+    onFocus={event => { setDismissed(false); props.onFocus?.(event) }}>
+    {child ? React.cloneElement(child, { 'aria-describedby': description }) : children}
     <span className="ui-tooltip-text" id={id} role="tooltip">{tip}</span>
   </span>
 }
@@ -179,24 +213,33 @@ export function Kbd({ className, ...props }: React.HTMLAttributes<HTMLElement>) 
   return <kbd className={cn('ui-kbd', className)} {...props} />
 }
 
-export function Switch({ className, checked = false, onCheckedChange, disabled, onClick, busy = false, ...props }:
+export function Switch({ className, checked = false, onCheckedChange, disabled, onClick, busy = false,
+  readOnly = false, ...props }:
   Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
-    checked?: boolean; onCheckedChange?: (next: boolean) => void; busy?: boolean
+    checked?: boolean; onCheckedChange?: (next: boolean) => void; busy?: boolean; readOnly?: boolean
   }) {
-  return <button type="button" role="switch" aria-checked={checked} disabled={disabled}
-    aria-busy={busy || undefined} aria-disabled={busy || undefined} data-busy={busy || undefined}
+  return <button {...props} type="button" role="switch" aria-checked={checked} disabled={disabled}
+    aria-busy={busy || undefined} aria-disabled={disabled || busy || readOnly || props['aria-disabled']}
+    data-busy={busy || undefined} data-readonly={readOnly || undefined}
     className={cn('ui-switch', checked && 'on', className)}
     onClick={event => {
-      if (busy) { event.preventDefault(); return }
-      onClick?.(event); if (!event.defaultPrevented) onCheckedChange?.(!checked)
-    }} {...props}>
+      if (busy || readOnly || props['aria-disabled'] === true || props['aria-disabled'] === 'true') {
+        event.preventDefault()
+        return
+      }
+      onClick?.(event)
+      if (!event.defaultPrevented) onCheckedChange?.(!checked)
+    }}>
     <span className="ui-switch-track" aria-hidden="true" />
   </button>
 }
 
-export function SwitchInput({ className, ...props }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'role'>) {
-  return <span className={cn('ui-switch', className)}>
-    <input {...props} className="ui-switch-input" type="checkbox" role="switch" />
+export function SwitchInput({ className, readOnly = false, onClick, ...props }:
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'role'>) {
+  return <span className={cn('ui-switch', className)} data-readonly={readOnly || undefined}>
+    <input {...props} className="ui-switch-input" type="checkbox" role="switch" readOnly={readOnly}
+      aria-disabled={readOnly || props['aria-disabled']}
+      onClick={event => { if (readOnly) event.preventDefault(); else onClick?.(event) }} />
     <span className="ui-switch-track" aria-hidden="true" />
   </span>
 }
@@ -216,6 +259,7 @@ function ChoiceList({ options, value, onChange, label, tabs, id, className }: Ch
       aria-controls={tabs ? `${id}-panel-${option.id}` : undefined} tabIndex={entry === option.id ? 0 : -1}
       onClick={() => onChange(option.id)}
       onKeyDown={event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         const index = enabled.indexOf(option)
         const direction = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? enabled.length - 1
@@ -245,11 +289,18 @@ export function Tabs({ children, adjacent, ...props }: ChoicesProps & {
   </>
 }
 
-export function ProgressState({ title, detail, value, className }: {
-  title: string; detail?: string; value?: number; className?: string
+export function ProgressState({ title, detail, value, className, label = title }: {
+  title: string; detail?: string; value?: number; className?: string; label?: string
 }) {
-  return <div className={cn('ui-progress', className)}>
-    <div><strong>{title}</strong>{detail && <span>{detail}</span>}</div>
-    <progress aria-label={title} max={100} value={value} />
+  const detailId = React.useId()
+  const known = typeof value === 'number' && Number.isFinite(value)
+  const percent = known ? Math.max(0, Math.min(100, value)) : undefined
+  return <div className={cn('ui-progress', className)} data-indeterminate={!known || undefined}>
+    <div><strong>{title}</strong>{detail && <span id={detailId}>{detail}</span>}</div>
+    <progress className="ui-sr-only" aria-label={label} aria-describedby={detail ? detailId : undefined}
+      max={100} value={percent} />
+    <span className="ui-progress-track" aria-hidden="true">
+      {percent !== undefined && <span className="ui-progress-fill" style={{ transform: `scaleX(${percent / 100})` }} />}
+    </span>
   </div>
 }

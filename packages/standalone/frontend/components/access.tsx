@@ -44,10 +44,12 @@ export function LoginScreen({ reason, onLogin, onTerminal, getError }: {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    if (!key.trim()) { setError(t('atlas.loginRequired')); tokenRef.current?.focus(); return }
+    const token = key.trim()
+    if (!token) { setError(t('atlas.loginRequired')); tokenRef.current?.focus(); return }
     setSubmitBusy(true)
     setError('')
-    try { await onLogin(key.trim()); setKey('') }
+    setKey('')
+    try { await onLogin(token) }
     catch (failure) { setError(getError(failure)) }
     finally { setSubmitBusy(false) }
   }
@@ -80,17 +82,19 @@ export function LoginScreen({ reason, onLogin, onTerminal, getError }: {
     <div className="atlas-access-card">
       {reason && <p className="login-session-row" id="login-session-reason">{reason}</p>}
       <form id="login-form" noValidate onSubmit={event => { void submit(event) }} aria-busy={submitBusy}>
-        <Field id="login-key" label={t('login.tokenLabel')} error={error} errorId="login-error">{field =>
-          <Input {...field} aria-describedby={field['aria-describedby'] ?? (reason ? 'login-session-reason' : undefined)}
-            ref={tokenRef} name="key" type="password" autoComplete="off" required
+        <Field id="login-key" label={t('login.tokenLabel')} error={error} errorId="login-error"
+          describedBy={reason ? 'login-session-reason' : undefined}>{field =>
+          <Input {...field} ref={tokenRef} name="key" type="password" autoComplete="off" required readOnly={submitBusy}
             value={key} onChange={event => { setKey(event.target.value); setError('') }} />}</Field>
         <div className="login-submit-row">
           <Button variant="primary" type="submit" busy={submitBusy} disabled={terminalBusy}>
             <span>{t('login.submit')}</span><ArrowRight aria-hidden="true" />
           </Button>
-          {submitBusy && <p role="status">{t('atlas.loginBusy')}</p>}
         </div>
       </form>
+      <p className={submitBusy ? 'login-progress' : 'ui-sr-only'} role="status" aria-atomic="true">
+        {submitBusy ? t('atlas.loginBusy') : ''}
+      </p>
     </div>
     <div className="ui-sr-only" role="alert">{error || reason}</div>
     <section className="login-help">

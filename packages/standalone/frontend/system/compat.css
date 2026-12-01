@@ -58,6 +58,7 @@
   color: var(--err);
 }
 .error-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ui-inline-notice.error-notice { gap: var(--s-3); background: var(--bg-1); color: var(--fg-0); }
 
 /* 页内错误条（用量统计 / 模型清单 / 渠道浏览器共用）。
    放在这里而不是 models.css：那是按需分包，只访问用量页时它还没下载。 */
