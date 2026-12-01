@@ -16,7 +16,6 @@
   max-width: 900px;
 }
 
-.settings-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .settings-card { margin-bottom: 12px; min-width: 0; }
 .settings-card:last-of-type { margin-bottom: 0; }
 
@@ -52,90 +51,6 @@
   text-wrap: pretty;
 }
 
-/* 字段行：一行一个开关或一个数字，右侧控件固定不换行 */
-.settings-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 22px;
-  padding: 15px 0;
-  border-bottom: 1px solid var(--line-1);
-}
-.settings-field:last-child { border-bottom: 0; padding-bottom: 0; }
-.settings-field.settings-field-stacked {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: var(--s-2);
-}
-.settings-field > span:not(.ui-switch),
-.settings-field > label { min-width: 0; flex: 1; }
-.settings-field > .ui-switch {
-  inline-size: var(--s-7);
-  min-inline-size: var(--s-7);
-  flex: 0 0 var(--s-7);
-}
-.settings-field strong { display: block; font-size: 12.5px; font-weight: 560; line-height: 1.45; color: var(--fg-0); }
-.settings-timing {
-  display: inline-flex;
-  align-items: center;
-  min-height: 18px;
-  margin-left: 7px;
-  padding: 1px 6px;
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-pill);
-  background: var(--bg-2);
-  color: var(--fg-2);
-  font-family: var(--mono-font);
-  font-size: 9px;
-  font-weight: 500;
-  line-height: 1.35;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-.settings-field small {
-  display: block;
-  margin-top: 4px;
-  font-size: 11.5px;
-  line-height: 1.65;
-  color: var(--fg-2);
-  text-wrap: pretty;
-}
-label.settings-field { cursor: pointer; }
-@media (hover: hover) {
-  label.settings-field { border-radius: var(--r-sm);  }
-  label.settings-field:hover { background: var(--accent-soft); }
-}
-
-.settings-number { width: 170px; flex: none; min-width: 0; }
-.settings-number input {
-  width: 100%;
-  font-family: var(--mono-font);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-.settings-number input[aria-invalid="true"] { border-color: var(--err-line); background: var(--err-soft); }
-.settings-number .settings-hint {
-  display: block;
-  margin-top: 5px;
-  font-family: var(--mono-font);
-  font-size: 10px;
-  color: var(--fg-2);
-  font-variant-numeric: tabular-nums;
-}
-.settings-field-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  margin-top: 5px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: var(--err);
-  overflow-wrap: anywhere;
-  animation: m-rise var(--dur-fast) var(--ease-out-expo) both;
-}
-.settings-field-error > svg { flex: none; margin-top: 2px; }
-
 /* 提示条：这里用中性底而不是琥珀 —— 它多数时候是"说明"而不是"警告" */
 .settings-note {
   display: flex;
@@ -154,62 +69,6 @@ label.settings-field { cursor: pointer; }
   animation: m-rise var(--dur-base) var(--ease-out-expo) both;
 }
 .settings-note > svg { flex: none; margin-top: 2px; color: var(--fg-2); }
-
-.settings-save-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--err-line);
-  border-radius: var(--r-sm);
-  background: var(--err-soft);
-  color: var(--err);
-  font-size: 11.5px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
-}
-.settings-save-error > svg { flex: none; margin-top: 1px; }
-.settings-save-error > span { min-width: 0; }
-
-/* 底部状态条 + 操作 */
-.settings-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line-1);
-}
-.settings-footer > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 18px;
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--fg-2);
-  overflow-wrap: anywhere;
-}
-.settings-status-dot {
-  position: relative;
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--fg-3);
-}
-.settings-status-dirty { color: var(--warn); }
-.settings-status-dirty .settings-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
-.settings-status-saving { color: var(--fg-1); }
-.settings-status-saving .settings-status-dot { background: var(--fg-1); animation: m-pulse 1.2s var(--ease-out-expo) infinite; }
-.settings-status-saved { color: var(--ok); }
-.settings-status-saved .settings-status-dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* ── 2. API 接入 ──────────────────────────────────────────────────────────── */
 .connection-browser {
@@ -669,12 +528,6 @@ label.settings-field { cursor: pointer; }
 }
 
 @media (max-width: 700px) {
-  .settings-field { gap: 14px; }
-  .settings-number-field { align-items: stretch; flex-direction: column; gap: 8px; }
-  .settings-number { width: 100%; }
-  .settings-footer { align-items: stretch; flex-direction: column; }
-  .settings-actions { width: 100%; }
-  .settings-actions > button { flex: 1; }
   .checkin-control { margin-left: 0; width: 100%; justify-content: space-between; }
   .channel-summary-strip { gap: 10px 18px; }
   .provider-grid { grid-template-columns: minmax(0, 1fr); }
@@ -689,15 +542,12 @@ label.settings-field { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   .settings-note,
-  .settings-save-error,
-  .settings-field-error,
   .connection-feedback,
   .connection-error,
   .channel-empty,
   .cx-revealed input,
   .cx-copied,
   .ch-skeleton,
-  .settings-status-saving .settings-status-dot,
   .ofm_root .ofm_chanfold {
     animation: none !important;
   }
@@ -706,41 +556,133 @@ label.settings-field { cursor: pointer; }
   .cx-danger-btn svg { transition: none !important; }
 }
 
-/* The free lane's exit pool. The textarea takes the full field width because an
-   exit list is one address per line; the list of live exits is monospace so the
-   masked labels line up. */
-.settings-textarea {
-  width: 100%;
-  min-height: 84px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  resize: vertical;
+/* C09 服务设置表单。 */
+.settings-form-page {
+  --settings-footer-clearance: 96px;
+  display: block;
+  max-width: calc(720px + 160px + var(--s-5));
+  margin-inline: auto;
+  transform: translateZ(0);
 }
-
-.settings-textarea:focus-visible {
-  outline: 2px solid var(--ring, var(--accent));
-  outline-offset: 1px;
+.app-shell[data-page="settings"] .settings-form-page { margin-block-end: 0; }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+.settings-index { display: none; }
+.settings-form { display: grid; gap: var(--s-4); min-width: 0; width: 100%; max-width: 720px; margin-inline: auto; }
+.settings-layout > .ui-page-header { margin: 0 auto; width: 100%; max-width: 720px; }
+.settings-form .settings-fieldset { display: grid; gap: var(--s-5); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.settings-section { display: grid; gap: var(--s-2); min-width: 0; }
+.settings-section > header p, .settings-group-note, .settings-disclosure {
+  font: var(--type-compact); color: var(--fg-2); overflow-wrap: anywhere;
 }
-
-.settings-exit-list {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.settings-list {
+  display: grid;
+  min-width: 0;
+  padding-inline: var(--s-4);
+  border: var(--hairline) solid var(--line-2);
+  border-radius: var(--r-3);
+  background: var(--atlas-group);
 }
+.settings-form .settings-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-4);
+  row-gap: var(--s-1);
+  padding: var(--s-2) 0;
+}
+.settings-field:not(:last-child) { border-block-end: var(--hairline) solid var(--line-1); }
+label.settings-field:has(input:enabled) { cursor: pointer; }
+label.settings-field:has(input:enabled):hover { background: var(--hover-surface); }
+.settings-form .settings-field.settings-field-stacked { grid-template-columns: minmax(0, 1fr); }
+.settings-form .settings-field > :is(label, span) { min-width: 0; }
+.settings-form .settings-field > :is(.ui-input, .ui-select-frame, .ui-button, .ui-switch) { justify-self: end; max-width: 100%; }
+.settings-form .settings-field > .ui-input { inline-size: 112px; font-variant-numeric: tabular-nums; }
+.settings-form .settings-field > .ui-select-frame { inline-size: 144px; }
+.settings-form .settings-field strong { font: 600 14px/22px var(--font-sans); }
+.settings-form .settings-field small { display: block; color: var(--fg-2); font: var(--type-compact); }
+.settings-timing {
+  display: inline-block; padding-inline: var(--s-1); margin-inline-start: var(--s-2);
+  border: var(--hairline) solid var(--line-1); border-radius: var(--r-pill);
+  color: var(--fg-2); font: var(--type-label); white-space: nowrap;
+}
+.settings-form .settings-field-error { margin: 0; grid-column: 1 / -1; font: var(--type-compact); color: var(--err); }
+.settings-form .settings-textarea {
+  margin: 0; min-height: var(--target); width: 100%; resize: vertical;
+  padding: var(--s-2) var(--s-3); border: var(--hairline) solid var(--control-line); border-radius: var(--r-2);
+  font: var(--type-code); background: var(--atlas-workspace); color: var(--fg-0);
+}
+.settings-form .settings-textarea:disabled { color: var(--disabled-ink); background: var(--disabled-fill); }
+.settings-form .settings-textarea[aria-invalid="true"] { border-color: var(--err); }
+.settings-exit-list { margin: 0; padding: 0; list-style: none; min-width: 0; max-width: 140px; text-align: end; }
+.settings-exit-list code { color: var(--fg-1); }
+.settings-group-note { padding-block: var(--s-2); }
+.settings-field > .settings-group-note { padding-block: 0; }
 
-.settings-exit-list code {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--surface-2, rgba(127, 127, 127, 0.12));
-  font-size: 12px;
+.settings-form :is(input, select, textarea, button, .settings-validation, h2) {
+  scroll-margin-block-end: var(--settings-footer-clearance);
+}
+.settings-form :is(.settings-lock, .settings-validation, .settings-save-error) { margin: 0; }
+.settings-offline-lock { color: var(--warn); font: var(--type-compact); }
+.settings-validation {
+  padding: var(--s-3);
+  border: var(--hairline) solid var(--err-line);
+  border-radius: var(--r-2);
+  background: var(--err-soft);
+}
+.settings-validation h2 { font: var(--type-h3); }
+.settings-validation ul { margin: 0; padding: 0; list-style: none; }
+.settings-validation .ui-button { display: flex; max-width: 100%; white-space: normal; text-align: start; }
+
+.settings-form .settings-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: var(--z-sticky);
+  margin: 0;
+  display: grid; gap: var(--s-2);
+  padding: var(--s-2) 0 max(var(--s-2), env(safe-area-inset-bottom));
+  border-block-start: var(--hairline) solid var(--line-2);
+  background: var(--atlas-workspace);
+}
+.settings-footer-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); }
+.settings-footer-bar > [role="status"] { display: flex; align-items: center; gap: var(--s-2); flex: 1 1 auto; font: var(--type-compact); color: var(--fg-2); }
+.settings-status-dot { width: 6px; height: 6px; flex: none; border-radius: var(--r-pill); }
+.settings-form .settings-footer [data-tone="success"] { color: var(--ok); }
+.settings-form .settings-footer [data-tone="warning"] { color: var(--warn); }
+.settings-form .settings-footer [data-tone="error"] { color: var(--err); }
+.settings-form .settings-footer [data-tone] .settings-status-dot { background: currentColor; }
+.settings-form .settings-footer .settings-save-error {
+  display: flex; align-items: start; gap: var(--s-2);
+  padding: var(--s-2); border: var(--hairline) solid var(--err-line); border-radius: var(--r-2);
+  font: var(--type-compact); color: var(--err); background: var(--err-soft); overflow-wrap: anywhere;
+}
+.settings-save-error svg { flex: none; width: var(--icon-sm); height: var(--icon-sm); margin-block-start: 2px; }
+.settings-footer .settings-lock { padding: var(--s-2) var(--s-3); }
+.settings-form .settings-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--s-2); }
+.settings-form .settings-actions button[type="submit"] { min-inline-size: var(--overview-refresh-min-width); }
+.settings-form .settings-actions button[aria-disabled="true"]:not([data-busy]) { cursor: default; }
+.settings-form .settings-actions button[aria-disabled="true"]:not([data-busy]).ui-button-default { color: var(--disabled-ink); background: var(--disabled-fill); border-color: var(--line-2); }
+.settings-form-page :is(.ui-select, .ui-input, .settings-textarea) { transform: translateZ(0); }
+
+@media (min-width: 1200px) {
+  .settings-layout { grid-template-columns: 160px minmax(0, 1fr); align-items: start; }
+  .settings-layout > .ui-page-header { grid-column: 1 / -1; max-width: none; }
+  .settings-index {
+    position: sticky; inset-block-start: calc(var(--shell-top) + var(--topbar-height) + var(--s-6));
+    display: grid; gap: var(--s-1);
+  }
+  .settings-index .ui-button { justify-content: start; text-align: start; color: var(--fg-1); white-space: normal; }
+  .settings-index .ui-button[aria-current] { background: var(--selected-neutral); color: var(--fg-0); }
+}
+@media (max-width: 719px) {
+  .settings-form-page { --settings-footer-clearance: 148px; }
+  .settings-layout > .ui-page-header { align-items: start; }
+  .settings-layout > .ui-page-header h1 { font: var(--type-h1-small); }
+  .settings-list { padding-inline: var(--s-3); }
+  .settings-form .settings-field { column-gap: var(--s-2); }
+  .settings-form .settings-field > .ui-input { inline-size: 88px; }
+  .settings-form .settings-field > .ui-select-frame { inline-size: 112px; }
+  .settings-form .settings-field .ui-button { padding-inline: var(--s-2); white-space: normal; max-inline-size: 132px; }
+  .settings-footer-bar { gap: var(--s-1) var(--s-2); }
+  .settings-footer-bar > [role="status"] { flex-basis: 100%; }
+  .settings-form .settings-actions { width: 100%; }
 }

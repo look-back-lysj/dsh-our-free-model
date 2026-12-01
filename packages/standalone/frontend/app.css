@@ -40,7 +40,6 @@
 .wb-heading h1,
 .plugins-header h1,
 .plugin-page-header h1,
-.settings-browser h1,
 .usage-browser h1,
 .connection-browser h1,
 .desktop-update-browser h1,
@@ -66,3 +65,4 @@
   font: var(--type-compact);
 }
 .atlas-partial-notice > .ui-inline-message { flex-basis: min(var(--form-measure), 50%); }
+.app-shell[data-page="settings"] .page { padding-block-end: 0; }

@@ -33,7 +33,10 @@ import './feedback.css'
 const NO_PLUGIN_PAGES: PluginPageRecord[] = []
 const CACHED_PAGES = ['models', 'usage', 'settings'] as const
 type CachedPage = typeof CACHED_PAGES[number]
-type CachedPageProps = { summary: Summary; stats?: Stats; host: Host; active: boolean; statsStale: boolean; preparing?: boolean }
+type CachedPageProps = {
+  summary: Summary; stats?: Stats; host: Host; active: boolean; statsStale: boolean; preparing?: boolean
+  settingsUnavailable?: string; onSettingsSwitchLogin?(): void
+}
 type CachedComponent = (props: CachedPageProps) => ReactNode
 const cachedPageImports: Record<CachedPage, () => Promise<CachedComponent>> = {
   models: () => import('./models').then(value => value.Models),
@@ -52,6 +55,7 @@ function loadCachedPage(name: CachedPage) {
 }
 
 type Unavailable = Exclude<ServiceState, 'online' | 'paused'>
+type UsageResult = { stats: Stats; readAt: number } | { issue: StatsIssue }
 
 function statusOf(error: unknown) {
   return (error as { status?: number } | undefined)?.status
@@ -132,6 +136,7 @@ function App() {
   const [reconnecting, setReconnecting] = useState(false)
   const [checkingUsage, setCheckingUsage] = useState(false)
   const [lastSync, setLastSync] = useState<number>()
+  const [usageReadAt, setUsageReadAt] = useState<number>()
   const [requestedPage, setRequestedPage] = useState<Page | undefined>(() => hashPage(location.hash))
   const [visited, setVisited] = useState<Page[]>([])
   const [modelsPrepared, setModelsPrepared] = useState(false)
@@ -143,6 +148,7 @@ function App() {
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
   const disclaimerReturnFocus = useRef<(() => HTMLElement | null) | undefined>(undefined)
   const loadInFlight = useRef<Promise<RefreshOutcome | undefined> | undefined>(undefined)
+  const usageInFlight = useRef<Promise<UsageResult> | undefined>(undefined)
   const authenticated = useRef(false)
   const settingsRevision = useRef(0)
   const scrollPositions = useRef(new Map<Page, number>())
@@ -163,6 +169,7 @@ function App() {
   function enterLogin(reason = '') {
     advanceSession()
     loadInFlight.current = undefined
+    usageInFlight.current = undefined
     authenticated.current = false
     scrollPositions.current.clear()
     visibleScrollKey.current = undefined
@@ -177,6 +184,7 @@ function App() {
     recoveryFocus.current = false
     usageRetryFocus.current = undefined
     setLastSync(undefined)
+    setUsageReadAt(undefined)
     setVisited([])
     setModelsPrepared(false)
     setPermission(undefined)
@@ -187,19 +195,43 @@ function App() {
     setMode('login')
   }
 
+  function readUsage() {
+    if (usageInFlight.current) return usageInFlight.current
+    const pending = management<Stats>('/stats', undefined, undefined, { timeoutMs: 10000 }).then(
+      (stats): UsageResult => ({ stats, readAt: Date.now() }),
+      (reason): UsageResult => ({ issue: statusOf(reason) === 403 ? 'permission' : 'read' }),
+    ).finally(() => { if (usageInFlight.current === pending) usageInFlight.current = undefined })
+    usageInFlight.current = pending
+    return pending
+  }
+
+  function applyUsage(result: UsageResult): RefreshOutcome {
+    if ('stats' in result) {
+      setStats(result.stats)
+      setUsageReadAt(result.readAt)
+      setStatsIssue(undefined)
+      return 'complete'
+    }
+    if (result.issue === 'permission') {
+      setStats(undefined)
+      setUsageReadAt(undefined)
+    }
+    setStatsIssue(result.issue)
+    setNotice(previous => previous?.refreshSuccess ? undefined : previous)
+    return result.issue
+  }
+
   function loadData() {
     if (loadInFlight.current) return loadInFlight.current
     const epoch = sessionGeneration()
     const revision = settingsRevision.current
-    const pending = Promise.allSettled([
-      management<Summary>('/summary', undefined, undefined, { timeoutMs: 10000 }),
-      management<Stats>('/stats', undefined, undefined, { timeoutMs: 10000 }),
-    ]).then(([summaryResult, statsResult]): RefreshOutcome | undefined => {
+    const summaryRead = management<Summary>('/summary', undefined, undefined, { timeoutMs: 10000 }).then(
+      data => ({ data, readAt: Date.now() } as const), reason => ({ reason } as const),
+    )
+    const pending = Promise.all([summaryRead, readUsage()]).then(([summaryResult, statsResult]): RefreshOutcome | undefined => {
       if (epoch !== sessionGeneration()) return
-      if (summaryResult.status === 'rejected' || statsResult.status === 'rejected') {
+      if ('reason' in summaryResult) {
         setNotice(previous => previous?.refreshSuccess ? undefined : previous)
-      }
-      if (summaryResult.status === 'rejected') {
         if (statusOf(summaryResult.reason) === 403) {
           setAccessDenied(true)
           setConnection(undefined)
@@ -207,6 +239,7 @@ function App() {
           setStats(undefined)
           setStatsIssue(undefined)
           setLastSync(undefined)
+          setUsageReadAt(undefined)
           setVisited([])
           setNotice(undefined)
           setError('')
@@ -221,21 +254,16 @@ function App() {
         throw summaryResult.reason
       }
       authenticated.current = true
-      const latest = summaryResult.value
+      const latest = summaryResult.data
       setSummary(previous => revision !== settingsRevision.current && previous
         ? { ...latest, settings: previous.settings } : latest)
-      const issue = statsResult.status === 'rejected'
-        ? statusOf(statsResult.reason) === 403 ? 'permission' : 'read'
-        : undefined
-      if (statsResult.status === 'fulfilled') setStats(statsResult.value)
-      else if (issue === 'permission') setStats(undefined)
-      setStatsIssue(issue)
-      setLastSync(Date.now())
+      const usage = applyUsage(statsResult)
+      setLastSync(summaryResult.readAt)
       setAccessDenied(false)
       setConnection(undefined)
       setConnectionTimedOut(false)
       setMode('ready')
-      return issue ?? 'complete'
+      return usage
     }).finally(() => { if (loadInFlight.current === pending) loadInFlight.current = undefined })
     loadInFlight.current = pending
     return pending
@@ -260,7 +288,10 @@ function App() {
     setCheckingUsage(true)
     const retry = document.activeElement === trigger ? { page, trigger } : undefined
     usageRetryFocus.current = retry
-    void loadData().catch(() => undefined).then(result => {
+    const pending = page === 'overview'
+      ? loadInFlight.current ?? readUsage().then(result => epoch === sessionGeneration() ? applyUsage(result) : undefined)
+      : loadData()
+    void pending.catch(() => undefined).then(result => {
       if (result !== 'complete' && usageRetryFocus.current === retry) usageRetryFocus.current = undefined
       if (epoch === sessionGeneration()) setCheckingUsage(false)
     })
@@ -525,6 +556,7 @@ function App() {
   const statsStale = Boolean(statsIssue || connection)
   const cachedUsageNotice = statsIssue === 'read' && stats && statsPage && !connection ? t('atlas.statsCached') : undefined
   const usageRetryLabel = checkingUsage ? t('atlas.statsRetrying') : cachedUsageNotice
+  const service = connection ?? (summary.settings.enabled === false ? 'paused' : 'online')
   let content: ReactNode
   if (missingPlugin) content = <PageState kind="empty" context={t('nav.plugins')} title={t('atlas.pluginGone')} detail={t('atlas.pluginGoneDetail')} focus
     actions={<Button onClick={backToPlugins}>{t('atlas.backPlugins')}</Button>} />
@@ -537,7 +569,8 @@ function App() {
       {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
   else if (pluginPage) content = <PluginPage key={page} page={pluginPage} onNotice={message => setNotice({ message })} onBack={backToPlugins} />
   else switch (page) {
-    case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission} paused={!connection && summary.settings.enabled === false} host={host}
+    case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission}
+      service={service} summaryReadAt={lastSync} usageReadAt={usageReadAt} checkingUsage={checkingUsage} cachedUsageNotice={cachedUsageNotice} host={host}
       onRetryUsage={retryUsage} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
     case 'native': content = <NativeAccounts host={host} />; break
     case 'plugins': content = <Plugins summary={summary} host={host} active />; break
@@ -554,7 +587,6 @@ function App() {
     case 'eac': content = <ChannelMount key={page} kind={page} summary={{ ...summary, reload: recover }} />; break
   }
 
-  const service = connection ?? (summary.settings.enabled === false ? 'paused' : 'online')
   const timedOut = connectionTimedOut && connection === 'unreachable'
   const networkNotice = connection ? t(timedOut ? 'atlas.connectionTimeout' : 'atlas.state.' + connection) : ''
   const connectionDetail = connection ? t(timedOut ? 'manage.timeout' : 'atlas.detail.' + connection) : ''
@@ -592,7 +624,7 @@ function App() {
       {summary.networkMode === 'fixture' && <InlineNotice className="test-mode-notice">{t('notice.fixtureMode')}</InlineNotice>}
       {error && <InlineNotice tone="error" className="error-notice"
         actions={<Button variant="ghost" onClick={() => { focusPageHeading(); setError('') }}>{t('action.close')}</Button>}>{error}</InlineNotice>}
-      {cachedUsageNotice && <InlineNotice tone="warning" className="atlas-partial-notice"
+      {page === 'usage' && cachedUsageNotice && <InlineNotice tone="warning" className="atlas-partial-notice"
         actions={<Button variant="ghost" busy={checkingUsage} onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
       {content && <div className="page-stage" key={missingPlugin ? requestedPage : page}>{content}</div>}
       {CACHED_PAGES.map(name => {
@@ -600,6 +632,8 @@ function App() {
         const preparing = name === 'models' && modelsPrepared && !modelsVisited && !active
         if (!active && !preparing && (!visited.includes(name) || name === 'usage' && !stats)) return null
         return <LazyPage key={name} name={name} summary={summary} stats={stats} host={host} active={active} statsStale={statsStale} preparing={preparing}
+          settingsUnavailable={name === 'settings' && connection ? networkNotice : undefined}
+          onSettingsSwitchLogin={name === 'settings' ? switchLogin : undefined}
           onContentReady={name === 'usage' ? restoreUsageRetryFocus : undefined} />
       })}
     </div>
