@@ -1,5 +1,5 @@
-import { ChevronRight, Languages, LogOut, Menu, Moon, Search, Settings2, Sun, Waves } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Bell, ChevronRight, Languages, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sun, Waves } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { t, getLocale, switchLocale } from '../i18n.mjs'
 import { pageHref, pageLabel, routeSpace } from '../navigation'
@@ -77,6 +77,8 @@ function Rail({ navigation, current, onSelect }: { navigation: Navigation; curre
       onClick={() => onSelect(space)}><space.icon aria-hidden="true" /><span>{space.name}</span></Button>)}</nav>
 }
 
+type ShellNotifications = { title: string; empty: string; messages: readonly string[] }
+
 function ContextLinks({ space, page, models, onChoose, desktop }: {
   space: NavSpace; page: Page; models?: number; onChoose: ChoosePage; desktop?: boolean
 }) {
@@ -95,18 +97,27 @@ function DisclaimerLink({ onClick }: { onClick(): void }) {
   return <Button variant="ghost" className="atlas-disclaimer-link" onClick={onClick}>{t('nav.disclaimer')}</Button>
 }
 
-export function AppShell({ page, summary, navigation, service, children, onNavigate, onDisclaimer, onLogout, onRefresh, onCopy }: {
+export function AppShell({ page, summary, navigation, service, notifications, children, onNavigate, onDisclaimer, onLogout, onRefresh, onCopy }: {
   page: Page; summary: Summary; navigation: Navigation; service: ServiceState; children: ReactNode
+  notifications?: ShellNotifications
   onNavigate: ChoosePage; onDisclaimer(restoreFocus?: () => HTMLElement | null): void; onLogout(): Promise<void>; onRefresh(): void; onCopy(): void
 }) {
   const current = routeSpace(navigation, page)
   const [browsing, setBrowsing] = useState<{ from: Page; space: NavSpace['id'] }>()
-  const [drawer, setDrawer] = useState(false), [drawerSpace, setDrawerSpace] = useState(current.id)
+  const [contextExpanded, setContextExpanded] = useState(true)
+  const [drawer, setDrawer] = useState(false)
+  const [drawerBrowse, setDrawerBrowse] = useState<{ from: Page; space: NavSpace['id'] }>()
+  const [noticeOpen, setNoticeOpen] = useState(false)
   const [palette, setPalette] = useState(false)
   const [preferences, setPreferences] = useState(false)
   const [compact, setCompact] = useState(() => matchMedia('(max-width: 719px)').matches)
   const [loggingOut, setLoggingOut] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const routeFocus = useRef<Page | null>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
+  const contextRef = useRef<HTMLButtonElement>(null)
+  const drawerFocus = useRef<HTMLElement | null>(null)
+  const noticeRef = useRef<HTMLButtonElement>(null)
   const commandRef = useRef<HTMLButtonElement>(null)
   const preferencesRef = useRef<HTMLButtonElement>(null)
   const signOut = () => {
@@ -114,19 +125,27 @@ export function AppShell({ page, summary, navigation, service, children, onNavig
     void onLogout().finally(() => setLoggingOut(false))
   }
   const desktopSpace = browsing?.from === page ? navigation.find(space => space.id === browsing.space) ?? current : current
-  const choosePage: ChoosePage = next => { setBrowsing(undefined); onNavigate(next) }
+  const choosePage: ChoosePage = next => {
+    setBrowsing(undefined)
+    routeFocus.current = next === page ? null : next
+    onNavigate(next)
+  }
+  const drawerSpace = drawerBrowse?.from === page ? drawerBrowse.space : current.id
+  const browseDrawer = (space: NavSpace['id']) => setDrawerBrowse({ from: page, space })
   const activeDrawerSpace = navigation.find(space => space.id === drawerSpace) ?? current
   const closeDrawer = () => setDrawer(false)
-  const navigationFocus = () => menuRef.current?.getClientRects().length
-    ? menuRef.current : document.querySelector<HTMLElement>('.atlas-home')
+  const navigationFocus = () => menuRef.current?.getClientRects().length ? menuRef.current : contextRef.current
   const openDisclaimerFromDrawer = () => { closeDrawer(); onDisclaimer(navigationFocus) }
-  const openDrawer = () => { setDrawerSpace(current.id); setDrawer(true) }
+  const openDrawer = () => { drawerFocus.current = null; setDrawer(true) }
   const drawerChoose: ChoosePage = next => { closeDrawer(); choosePage(next) }
+  const updates = navigation.flatMap(space => space.items).find(item => item.id === 'updates')
+  const ContextIcon = contextExpanded ? PanelLeftClose : PanelLeftOpen
   const serviceLabel = service === 'online' ? t('nav.serviceOnline') : service === 'paused' ? t('nav.paused') : t('atlas.state.' + service)
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 719px)')
     const sync = () => { setCompact(media.matches); if (!media.matches) setPreferences(false) }
+    sync()
     media.addEventListener('change', sync)
     return () => media.removeEventListener('change', sync)
   }, [])
@@ -136,6 +155,54 @@ export function AppShell({ page, summary, navigation, service, children, onNavig
     media.addEventListener('change', closeDesktopDrawer)
     return () => media.removeEventListener('change', closeDesktopDrawer)
   }, [])
+  useLayoutEffect(() => {
+    const previous = drawerFocus.current
+    if (!drawer || !previous || previous.getClientRects().length) return
+    const layout = document.querySelector(compact ? '.atlas-drawer-compact' : '.atlas-drawer-tablet')
+    const next = [...(layout?.querySelectorAll<HTMLElement>('[data-space], [data-page], .atlas-disclaimer-link') ?? [])].find(control =>
+      previous.dataset.page ? control.dataset.page === previous.dataset.page
+        : previous.dataset.space ? control.dataset.space === previous.dataset.space
+          : control.matches('.atlas-disclaimer-link'))
+    const dialog = layout?.closest('dialog')
+    if (dialog?.open) {
+      const target = next?.getClientRects().length ? next : dialog.querySelector<HTMLElement>('[data-initial-focus]')
+      target?.focus()
+    }
+  }, [compact, drawer])
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    if (routeFocus.current !== page || !main) return
+    let frame = 0
+    const cleanup = () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('pointerdown', stop, true)
+      window.removeEventListener('keydown', stop, true)
+    }
+    const stop = () => {
+      routeFocus.current = null
+      cleanup()
+    }
+    const moveFocus = () => {
+      const heading = [...main.querySelectorAll<HTMLElement>('h1')].find(node =>
+        !node.closest('[hidden], [inert], .page-stage-loading') && node.getClientRects().length)
+      if (!heading) return
+      stop()
+      heading.tabIndex = -1
+      heading.focus()
+    }
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(moveFocus)
+    }
+    // Lazy pages may only add their real heading after the shell and history have changed.
+    const observer = new MutationObserver(schedule)
+    observer.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] })
+    window.addEventListener('pointerdown', stop, true)
+    window.addEventListener('keydown', stop, true)
+    schedule()
+    return cleanup
+  }, [page])
   useEffect(() => {
     const openCommands = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey
@@ -148,14 +215,14 @@ export function AppShell({ page, summary, navigation, service, children, onNavig
     return () => window.removeEventListener('keydown', openCommands)
   }, [])
 
-  return <div id="app" className="app-shell">
+  return <div id="app" className="app-shell" data-page={page} data-context-collapsed={!contextExpanded || undefined}>
     <SkipLink />
     <aside className="atlas-rail">
       <a className="atlas-home" href={pageHref('overview')} aria-label={t('nav.home')}
         onClick={event => follow(event, 'overview', choosePage)}><BrandMark /></a>
-      <Rail navigation={navigation} current={desktopSpace} onSelect={space => setBrowsing({ from: page, space: space.id })} />
+      <Rail navigation={navigation} current={desktopSpace} onSelect={space => { setBrowsing({ from: page, space: space.id }); setContextExpanded(true) }} />
     </aside>
-    <aside className="atlas-context">
+    <aside id="atlas-desktop-context" className="atlas-context" hidden={!contextExpanded}>
       <div className="atlas-context-brand"><strong>Our Free Model</strong><span>{t('nav.subtitle')}</span></div>
       <nav aria-label={t('atlas.pages')} className="atlas-context-nav">
         <p className="atlas-context-title">{desktopSpace.name}</p>
@@ -165,60 +232,91 @@ export function AppShell({ page, summary, navigation, service, children, onNavig
       <div className="atlas-foot-version"><span>{t('atlas.localConsole')}</span><code>v{summary.version}</code></div>
     </aside>
     <div className="atlas-workspace">
-      <header className="topbar atlas-topbar">
-        <div className="atlas-location">
-          <Button ref={menuRef} variant="ghost" size="icon" className="atlas-menu-button" aria-label={t('atlas.openNavigation')}
-            aria-expanded={drawer} aria-controls="atlas-navigation-dialog" onClick={openDrawer}><Menu aria-hidden="true" /></Button>
-          <span className="atlas-compact-brand"><BrandMark /></span>
-          <div className="atlas-breadcrumb" role="group" aria-label={t('atlas.currentPage')}>
-            <span>{current.name}</span><ChevronRight aria-hidden="true" /><strong>{pageLabel(navigation, page)}</strong>
-          </div>
-        </div>
-        <div className="atlas-service" data-testid="service-status">
-          <Status tone={service === 'online' ? 'success' : service === 'paused' || service === 'offline' ? 'warning' : 'error'}>{serviceLabel}</Status>
-        </div>
-        <div className="atlas-tools" role="group" aria-label={t('atlas.consoleTools')}>
-          <Tooltip tip={t.format('atlas.commandHint', { shortcut: commandShortcut() })} placement="below">
-            <Button ref={commandRef} variant="ghost" className="atlas-search-button" aria-label={t('atlas.openCommands')}
-              aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setPalette(true)}>
-              <Search aria-hidden="true" /><span aria-hidden="true">{t('atlas.tool.search')}</span><Kbd aria-hidden="true">{commandShortcut()}</Kbd>
+      <header className="topbar atlas-topbar"><div className="atlas-topbar-inner">
+          <div className="atlas-location">
+            <Button ref={contextRef} id="atlas-context-trigger" variant="ghost" size="icon" className="atlas-context-button" aria-label={t('atlas.pages')}
+              aria-expanded={contextExpanded} aria-controls="atlas-desktop-context" onClick={() => setContextExpanded(value => !value)}>
+              <ContextIcon aria-hidden="true" />
             </Button>
-          </Tooltip>
-          {compact ? <Button ref={preferencesRef} variant="ghost" size="icon" aria-label={t('atlas.moreTools')}
-            aria-expanded={preferences} aria-haspopup="dialog" onClick={() => setPreferences(true)}><Settings2 aria-hidden="true" /></Button>
-            : <Preferences loggingOut={loggingOut} onLogout={signOut} />}
-        </div>
-      </header>
-      <main id="main-content" tabIndex={-1}>{children}</main>
+            <Button ref={menuRef} id="atlas-navigation-trigger" variant="ghost" size="icon" className="atlas-menu-button" aria-label={t('atlas.openNavigation')}
+              aria-expanded={drawer} aria-haspopup="dialog" aria-controls="atlas-navigation-dialog" onClick={openDrawer}><Menu aria-hidden="true" /></Button>
+            <span className="atlas-compact-brand"><BrandMark /></span>
+            <div className="atlas-breadcrumb" role="group" aria-label={t('atlas.currentPage')}>
+              <span>{current.name}</span><ChevronRight aria-hidden="true" /><strong>{pageLabel(navigation, page)}</strong>
+            </div>
+          </div>
+          <div className="atlas-service" data-testid="service-status">
+            <Status tone={service === 'online' ? 'success' : service === 'paused' || service === 'offline' ? 'warning' : 'error'}>{serviceLabel}</Status>
+          </div>
+          <div className="atlas-tools" role="group" aria-label={t('atlas.consoleTools')}>
+            <Tooltip tip={t.format('atlas.commandHint', { shortcut: commandShortcut() })} placement="below">
+              <Button ref={commandRef} id="atlas-command-trigger" variant="ghost" className="atlas-search-button" aria-label={t('atlas.openCommands')}
+                aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setPalette(true)}>
+                <Search aria-hidden="true" /><span aria-hidden="true">{t('atlas.tool.search')}</span><Kbd aria-hidden="true">{commandShortcut()}</Kbd>
+              </Button>
+            </Tooltip>
+            {notifications && !compact && <Tooltip tip={notifications.title} placement="below">
+              <Button ref={noticeRef} id="atlas-notifications-trigger" variant="ghost" size="icon" aria-label={notifications.title}
+                aria-expanded={noticeOpen} aria-controls="atlas-notifications-dialog" aria-haspopup="dialog" onClick={() => setNoticeOpen(true)}>
+                <Bell aria-hidden="true" />
+              </Button>
+            </Tooltip>}
+            {updates && !compact && <Tooltip tip={updates.name} placement="below">
+              <Button variant="ghost" size="icon" aria-label={updates.name} onClick={() => choosePage(updates.id)}>
+                <updates.icon aria-hidden="true" />
+              </Button>
+            </Tooltip>}
+            {compact ? <Button ref={preferencesRef} id="atlas-preferences-trigger" variant="ghost" size="icon" aria-label={t('atlas.moreTools')}
+              aria-expanded={preferences} aria-haspopup="dialog" onClick={() => setPreferences(true)}><Settings2 aria-hidden="true" /></Button>
+              : <Preferences loggingOut={loggingOut} onLogout={signOut} />}
+          </div>
+      </div></header>
+      <main ref={mainRef} id="main-content" tabIndex={-1}>{children}</main>
     </div>
     <Drawer id="atlas-navigation-dialog" title={t('atlas.navigation')} open={drawer} onClose={closeDrawer}
-      restoreFocus={navigationFocus}>
-      <div className="atlas-drawer-tablet">
-        <Rail navigation={navigation} current={activeDrawerSpace} onSelect={space => setDrawerSpace(space.id)} />
-        <nav className="atlas-drawer-context" aria-label={t('atlas.pages')}>
-          <p className="atlas-context-title">{activeDrawerSpace.name}</p>
-          <ContextLinks space={activeDrawerSpace} page={page} models={summary.catalog.length} onChoose={drawerChoose} />
-          {activeDrawerSpace.id === 'system' && <DisclaimerLink onClick={openDisclaimerFromDrawer} />}
-        </nav>
-      </div>
-      <nav className="atlas-drawer-compact" aria-label={t('atlas.spaces')}>{navigation.map(space => {
-        const expanded = space.id === drawerSpace
-        return <div key={space.id} className="atlas-compact-space">
-          <Button variant="ghost" className="atlas-compact-button" aria-expanded={expanded}
-            aria-controls={`atlas-compact-${space.id}`} onClick={() => setDrawerSpace(space.id)}>
-            <space.icon aria-hidden="true" /><span>{space.name}</span><ChevronRight aria-hidden="true" />
-          </Button>
-          <div id={`atlas-compact-${space.id}`} hidden={!expanded}>
-            <ContextLinks space={space} page={page} models={summary.catalog.length} onChoose={drawerChoose} />
-            {space.id === 'system' && <DisclaimerLink onClick={openDisclaimerFromDrawer} />}
-          </div>
+      restoreFocus={navigationFocus}
+      footer={<footer className="atlas-foot-version"><span>{t('atlas.localConsole')}</span><code>v{summary.version}</code></footer>}>
+      <div className="atlas-drawer-layout" onFocusCapture={event => { drawerFocus.current = event.target }}>
+        <div className="atlas-drawer-tablet">
+          <Rail navigation={navigation} current={activeDrawerSpace} onSelect={space => browseDrawer(space.id)} />
+          <nav className="atlas-drawer-context" aria-label={t('atlas.pages')}>
+            <p className="atlas-context-title">{activeDrawerSpace.name}</p>
+            <ContextLinks space={activeDrawerSpace} page={page} models={summary.catalog.length} onChoose={drawerChoose} />
+            {activeDrawerSpace.id === 'system' && <DisclaimerLink onClick={openDisclaimerFromDrawer} />}
+          </nav>
         </div>
-      })}</nav>
-      <footer className="atlas-foot-version"><span>{t('atlas.localConsole')}</span><code>v{summary.version}</code></footer>
+        <nav className="atlas-drawer-compact" aria-label={t('atlas.spaces')}>{navigation.map(space => {
+          const expanded = space.id === drawerSpace
+          return <div key={space.id} className="atlas-compact-space">
+            <Button variant="ghost" className="atlas-compact-button" data-space={space.id} aria-expanded={expanded}
+              aria-controls={`atlas-compact-${space.id}`} onClick={() => browseDrawer(space.id)}>
+              <space.icon aria-hidden="true" /><span>{space.name}</span><ChevronRight aria-hidden="true" />
+            </Button>
+            <div id={`atlas-compact-${space.id}`} hidden={!expanded}>
+              <ContextLinks space={space} page={page} models={summary.catalog.length} onChoose={drawerChoose} />
+              {space.id === 'system' && <DisclaimerLink onClick={openDisclaimerFromDrawer} />}
+            </div>
+          </div>
+        })}</nav>
+      </div>
     </Drawer>
-    {compact && <Dialog open={preferences} onClose={() => setPreferences(false)} title={t('atlas.consoleTools')}
-      className="atlas-preferences-dialog" busy={loggingOut} restoreFocus={() => preferencesRef.current}>
-      <Preferences sheet loggingOut={loggingOut} onLogout={signOut} />
+    <Dialog open={preferences && compact} onClose={() => setPreferences(false)} title={t('atlas.consoleTools')}
+      className="atlas-preferences-dialog" busy={loggingOut} restoreFocus={() => preferencesRef.current ?? commandRef.current}>
+      {compact && <Preferences sheet loggingOut={loggingOut} onLogout={signOut} />}
+      {compact && notifications && <Button variant="ghost" className="atlas-preferences-action"
+        onClick={() => { setPreferences(false); setNoticeOpen(true) }}><Bell aria-hidden="true" />{notifications.title}</Button>}
+      {compact && updates && <Button variant="ghost" className="atlas-preferences-action"
+        onClick={() => { setPreferences(false); choosePage(updates.id) }}><updates.icon aria-hidden="true" />{updates.name}</Button>}
+    </Dialog>
+    {notifications && <Dialog open={noticeOpen} onClose={() => setNoticeOpen(false)} title={notifications.title}
+      id="atlas-notifications-dialog" className="atlas-notifications-dialog" restoreFocus={() => noticeRef.current ?? preferencesRef.current}>
+      <div className="atlas-notifications-body">
+        {notifications.messages.length ? <ul>{notifications.messages.map((message, index) => <li key={index}>{message}</li>)}</ul>
+          : <p>{notifications.empty}</p>}
+        {updates && <Button variant="ghost" onClick={() => { setNoticeOpen(false); choosePage(updates.id) }}>
+          <updates.icon aria-hidden="true" />{updates.name}
+        </Button>}
+      </div>
     </Dialog>}
     <CommandPalette navigation={navigation} open={palette} onClose={() => setPalette(false)}
       onNavigate={choosePage} onRefresh={onRefresh} onCopy={onCopy} restoreFocus={() => commandRef.current} />

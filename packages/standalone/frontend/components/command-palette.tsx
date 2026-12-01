@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Cable, ChevronRight, RefreshCw, Search, SearchX, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Cable, RefreshCw, Search, SearchX, X } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { t } from '../i18n.mjs'
@@ -45,11 +45,17 @@ export function CommandPalette({ navigation, open, onClose, onNavigate, onRefres
     setActive(undefined)
     if (list.current) list.current.scrollTop = 0
   }
+  function clear() {
+    setSearch('')
+    input.current?.focus()
+  }
   function close() {
     composing.current = false
-    setSearch('')
     onClose()
   }
+  useLayoutEffect(() => {
+    if (open) setSearch('')
+  }, [open])
   function choose(item: Command) {
     close()
     item.run()
@@ -81,29 +87,30 @@ export function CommandPalette({ navigation, open, onClose, onNavigate, onRefres
           followSelection.current = index !== next
           setActive(results[next].id)
         }} />
-      {query && <Button variant="ghost" size="icon" aria-label={t('atlas.clearSearch')} onClick={() => {
-        setSearch(''); input.current?.focus()
-      }}><X aria-hidden="true" /></Button>}
+      {query && results.length > 0 && <Button variant="ghost" size="icon" aria-label={t('atlas.clearSearch')} onClick={clear}>
+        <X aria-hidden="true" />
+      </Button>}
     </div>
     <div className="atlas-command-body">
       {results.length ? <div className="atlas-command-results" ref={list} id={id} role="listbox" aria-label={t('atlas.commandResults')}>
         {[...groups].map(([name, entries]) => <div key={name} role="group" aria-label={name} className="atlas-command-group">
-          <p aria-hidden="true">{name}</p>
           {entries.map(({ item, index }) => <div key={item.id} id={`${id}-result-${index}`}
             className="atlas-command-option" role="option" aria-selected={`${id}-result-${index}` === activeId}
             onPointerMove={event => { if (event.pointerType === 'mouse') setActive(item.id) }}
             onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>
-            <item.icon aria-hidden="true" /><span><strong>{item.label}</strong></span>
-            <ChevronRight aria-hidden="true" />
+            <item.icon aria-hidden="true" /><strong>{item.label}</strong>
+            {groups.size > 1 && <span className="atlas-command-category" aria-hidden="true">{name}</span>}
           </div>)}
         </div>)}
-      </div> : <div className="atlas-command-empty" role="status"><SearchX aria-hidden="true" /><div>
-        <h3>{t('atlas.commandEmptyTitle')}</h3><p>{t('atlas.commandEmpty')}</p>
-      </div></div>}
+      </div> : <div className="atlas-command-empty">
+        <span className="atlas-command-empty-mark"><SearchX aria-hidden="true" /></span>
+        <div role="status"><h3>{t('atlas.commandEmptyTitle')}</h3><p>{t('atlas.commandEmpty')}</p></div>
+        <Button variant="secondary" onClick={clear}>{t('atlas.clearSearch')}</Button>
+      </div>}
     </div>
     <div className="atlas-command-keys">
-      <span><Kbd aria-hidden="true"><ArrowUp /><ArrowDown /></Kbd>{t('atlas.commandMove')}</span>
-      <span><Kbd>{t('atlas.enterKey')}</Kbd>{t('atlas.commandSelect')}</span><span><Kbd>{t('atlas.escapeKey')}</Kbd>{t('action.close')}</span>
+      <span className="atlas-command-desktop-key"><Kbd aria-hidden="true"><ArrowUp /><ArrowDown /></Kbd>{t('atlas.commandMove')}</span>
+      <span className="atlas-command-desktop-key"><Kbd>{t('atlas.enterKey')}</Kbd>{t('atlas.commandSelect')}</span><span><Kbd>{t('atlas.escapeKey')}</Kbd>{t('action.close')}</span>
     </div>
   </Dialog>
 }

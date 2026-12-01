@@ -25,6 +25,27 @@
 .ui-spinner, .spinning { animation: m-spin var(--dur-spin) linear infinite; }
 .ui-skeleton { animation: m-shimmer var(--dur-skeleton) var(--ease-toggle) infinite; }
 
+/* Keep native top-layer paint while a closed dialog is already inert. */
+.atlas-modal {
+  opacity: 0;
+  transform: var(--modal-from);
+  transition: opacity var(--modal-duration) var(--ease-settle), transform var(--modal-duration) var(--ease-settle);
+  transition: opacity var(--modal-duration) var(--ease-settle), transform var(--modal-duration) var(--ease-settle),
+    display var(--modal-duration) allow-discrete, overlay var(--modal-duration) allow-discrete;
+}
+.atlas-modal[open] { opacity: 1; transform: none; }
+.atlas-modal:not([open]), .atlas-modal:not([open])::backdrop { pointer-events: none; }
+.atlas-modal::backdrop {
+  opacity: 0;
+  transition: opacity var(--modal-duration) var(--ease-settle), display var(--modal-duration) allow-discrete;
+}
+.atlas-modal[open]::backdrop { opacity: 1; }
+
+@starting-style {
+  .atlas-modal[open] { opacity: 0; transform: var(--modal-from); }
+  .atlas-modal[open]::backdrop { opacity: 0; }
+}
+
 [data-motion="off"] *, [data-motion="off"] *::before,
 [data-motion="off"] *::after, [data-motion="off"] *::backdrop {
   animation: none !important;
