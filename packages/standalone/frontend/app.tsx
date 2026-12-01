@@ -91,7 +91,7 @@ function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Su
   </div>
 }
 
-function LazyPage({ name, ...props }: CachedPageProps & { name: CachedPage }) {
+function LazyPage({ name, onContentReady, ...props }: CachedPageProps & { name: CachedPage; onContentReady?(): void }) {
   const [Component, setComponent] = useState(() => cachedComponents[name])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -100,6 +100,9 @@ function LazyPage({ name, ...props }: CachedPageProps & { name: CachedPage }) {
     void loadCachedPage(name).then(value => { if (alive) setComponent(() => value) }, () => { if (alive) setFailed(true) })
     return () => { alive = false }
   }, [name, Component])
+  useLayoutEffect(() => {
+    if (props.active && (Component || failed)) onContentReady?.()
+  }, [props.active, Component, failed, onContentReady])
   // 不在加载提示上提前消耗内容的进场时间。
   const className = props.active ? Component || failed ? 'page-stage' : 'page-stage page-stage-loading'
     : props.preparing ? 'page-stage-preparing' : undefined
@@ -144,6 +147,7 @@ function App() {
   const visibleScrollKey = useRef<Page | undefined>(undefined)
   const lastHash = useRef(location.hash)
   const recoveryFocus = useRef(false)
+  const usageRetryFocus = useRef<{ page: Page; trigger: HTMLButtonElement } | undefined>(undefined)
   const returningToPlugins = useRef(false)
   const pluginPages = summary?.plugins?.pages ?? NO_PLUGIN_PAGES
   const navigation = useMemo(() => navigationFor(pluginPages), [pluginPages])
@@ -232,13 +236,19 @@ function App() {
     void loadData().catch(() => { /* 当前连接状态由 loadData 更新。 */ })
   }
 
-  function retryCachedUsage(trigger: HTMLButtonElement) {
-    const origin = page
-    if (document.activeElement !== trigger) { recover(); return }
-    void loadData().then(result => {
-      if (result === 'complete' && pageRef.current === origin &&
-        (document.activeElement === trigger || !trigger.isConnected && document.activeElement === document.body)) focusPageHeading()
-    }).catch(() => { /* 当前连接状态由 loadData 更新。 */ })
+  function retryUsage(trigger: HTMLButtonElement) {
+    const retry = document.activeElement === trigger ? { page, trigger } : undefined
+    usageRetryFocus.current = retry
+    void loadData().catch(() => undefined).then(result => {
+      if (result !== 'complete' && usageRetryFocus.current === retry) usageRetryFocus.current = undefined
+    })
+  }
+
+  function restoreUsageRetryFocus() {
+    const retry = usageRetryFocus.current
+    if (!retry || retry.page !== page || !stats || statsIssue || connection || retry.trigger.isConnected) return
+    usageRetryFocus.current = undefined
+    if (document.activeElement === document.body) focusPageHeading()
   }
 
   async function refresh() {
@@ -400,6 +410,15 @@ function App() {
   }, [connection])
 
   useLayoutEffect(() => {
+    const retry = usageRetryFocus.current
+    if (!retry) return
+    const focused = document.activeElement
+    if (mode !== 'ready' || retry.page !== page || (focused !== retry.trigger && focused !== document.body)) {
+      usageRetryFocus.current = undefined
+    } else if (page === 'overview') restoreUsageRetryFocus()
+  })
+
+  useLayoutEffect(() => {
     if (!returningToPlugins.current || mode !== 'ready' || page !== 'plugins' || missingPlugin) return
     returningToPlugins.current = false
     focusPageHeading()
@@ -484,12 +503,12 @@ function App() {
   else if (usageUnavailable) content = <PageState kind={statsPermission ? 'permission' : 'error'}
     context={t('nav.usage')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
     detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
-    actions={<><Button onClick={recover}>{t('action.retry')}</Button>
+    actions={<><Button onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>
       {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
   else if (pluginPage) content = <PluginPage key={page} page={pluginPage} onNotice={message => setNotice({ message })} onBack={backToPlugins} />
   else switch (page) {
     case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission} paused={!connection && summary.settings.enabled === false} host={host}
-      onRetryUsage={recover} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
+      onRetryUsage={retryUsage} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
     case 'native': content = <NativeAccounts host={host} />; break
     case 'plugins': content = <Plugins summary={summary} host={host} active />; break
     case 'updates': content = <DesktopUpdate />; break
@@ -537,13 +556,14 @@ function App() {
       {error && <InlineNotice tone="error" className="error-notice"
         actions={<Button variant="ghost" onClick={() => setError('')}>{t('action.close')}</Button>}>{error}</InlineNotice>}
       {cachedUsageNotice && <InlineNotice tone="warning"
-        actions={<Button variant="ghost" onClick={event => retryCachedUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
+        actions={<Button variant="ghost" onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>}>{cachedUsageNotice}</InlineNotice>}
       {content && <div className="page-stage" key={missingPlugin ? requestedPage : page}>{content}</div>}
       {CACHED_PAGES.map(name => {
         const active = name === page && !blockedPage
         const preparing = name === 'models' && modelsPrepared && !modelsVisited && !active
         if (!active && !preparing && (!visited.includes(name) || name === 'usage' && !stats)) return null
-        return <LazyPage key={name} name={name} summary={summary} stats={stats} host={host} active={active} statsStale={statsStale} preparing={preparing} />
+        return <LazyPage key={name} name={name} summary={summary} stats={stats} host={host} active={active} statsStale={statsStale} preparing={preparing}
+          onContentReady={name === 'usage' ? restoreUsageRetryFocus : undefined} />
       })}
     </div>
     <SponsorNotice />

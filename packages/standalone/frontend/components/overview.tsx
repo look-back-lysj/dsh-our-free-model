@@ -61,7 +61,7 @@ function UsageFigure({ stats, host }: { stats: Stats; host: Host }) {
 }
 
 export function Overview({ summary, stats, statsPermission, paused, host, onRetryUsage, onSwitchLogin, onRefresh }: {
-  summary: Summary; stats?: Stats; statsPermission: boolean; paused: boolean; host: Host; onRetryUsage(): void; onSwitchLogin(): void; onRefresh(): Promise<unknown>
+  summary: Summary; stats?: Stats; statsPermission: boolean; paused: boolean; host: Host; onRetryUsage(trigger: HTMLButtonElement): void; onSwitchLogin(): void; onRefresh(): Promise<unknown>
 }) {
   const [refreshing, setRefreshing] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -115,7 +115,7 @@ export function Overview({ summary, stats, statsPermission, paused, host, onRetr
         {stats ? <UsageFigure stats={stats} host={host} /> : <PageState heading="h2" kind={statsPermission ? 'permission' : 'error'}
           context={t('ov.chartTitle')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
           detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
-          actions={<><Button variant="secondary" onClick={onRetryUsage}>{t('action.retry')}</Button>
+          actions={<><Button variant="secondary" onClick={event => onRetryUsage(event.currentTarget)}>{t('action.retry')}</Button>
             {statsPermission && <Button variant="ghost" onClick={onSwitchLogin}>{t('atlas.switchLogin')}</Button>}</>} />}
       </section>
 

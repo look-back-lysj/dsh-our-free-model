@@ -170,7 +170,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const [marketSort, setMarketSort] = useState<MarketSort>('registry')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<string | { message: string; source: HTMLButtonElement }>('')
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const [installTarget, setInstallTarget] = useState<PluginRegistryEntry>()
   const [installOpen, setInstallOpen] = useState(false)
   const [installVersion, setInstallVersion] = useState('')
@@ -363,20 +364,35 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     }
   }
 
-  const selfTest = async (record: PluginRecord) => {
+  const selfTest = async (record: PluginRecord, source: HTMLButtonElement) => {
     if (busy !== '') return
     setBusy(`self:${record.id}`)
     setError('')
     setNotice('')
     try {
       const result = await host.request<{ ok: boolean; message?: string }>('/plugins/self-test', { id: record.id }, 60_000)
-      if (result.ok === true) setNotice(t('px.selfTestPassed'))
+      if (result.ok === true) setNotice({ message: t('px.selfTestPassed'), source })
       else setError(selfTestFailure(result.message))
     } catch (reason) {
       setError(t.format('px.selfTestRequestFailed', { detail: failureMessage(reason) }))
     } finally {
       setBusy('')
     }
+  }
+
+  const closeNotice = (button: HTMLButtonElement) => {
+    if (typeof notice !== 'string' && document.activeElement === button) {
+      const { source } = notice
+      let target: HTMLElement | null = headingRef.current
+      if (source.isConnected && source.getClientRects().length && !source.closest('[inert]')) {
+        target = source.disabled ? source.closest('article')?.querySelector('.plugin-title strong') ?? target : source
+      }
+      if (target) {
+        if (target !== source) target.tabIndex = -1
+        target.focus()
+      }
+    }
+    setNotice('')
   }
 
   const toggleLike = async (itemId: string, liked: boolean) => {
@@ -611,7 +627,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           {record.enabled ? '停用' : '启用'}
         </Button>}
         {record.config.length > 0 && <Button variant="ghost" onClick={() => setOpenConfig(openConfig === record.id ? '' : record.id)}>{openConfig === record.id ? '收起配置' : '配置'}</Button>}
-        {record.selfTestAvailable && <Button variant="ghost" onClick={() => { void selfTest(record) }} disabled={busy !== ''}>{busy === `self:${record.id}` ? '自检中…' : '自检'}</Button>}
+        {record.selfTestAvailable && <Button variant="ghost" onClick={event => { void selfTest(record, event.currentTarget) }} disabled={busy !== ''}>{busy === `self:${record.id}` ? '自检中…' : '自检'}</Button>}
         {!record.builtin && <Button variant="ghost" onClick={() => openVersions(record)} disabled={busy !== ''}>版本管理</Button>}
         {!record.builtin && <Button variant="ghost" onClick={() => void pinVersion(record)} disabled={busy !== ''}>{busy === `pin:${record.id}` ? '保存中…' : record.pinnedVersion ? '取消固定' : '固定当前版本'}</Button>}
         {!record.pinnedVersion && update?.updateAvailable && update.installable && <Button onClick={() => openInstall(update)} disabled={busy !== ''}>更新到 v{update.version}</Button>}
@@ -698,7 +714,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   return <section className="plugins-page" data-testid="plugins-page" aria-busy={data === undefined && busy === 'load'}>
     <header className="plugins-header">
-      <div><span className="eyebrow">扩展</span><h1>插件中心</h1>
+      <div><span className="eyebrow">扩展</span><h1 ref={headingRef}>插件中心</h1>
         <p>渠道、增强与页面都走同一套签名清单、权限与沙箱；内置能力也在这里登记。</p></div>
       <div className="plugin-actions">
         <Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />刷新</Button>
@@ -725,7 +741,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     </header>
 
     {data !== undefined && error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
-    {notice && <div className="notice" role="status">{notice}<button className="text-button" onClick={() => setNotice('')}>关闭</button></div>}
+    {notice && <div className="notice" role="status">{typeof notice === 'string' ? notice : notice.message}
+      <button className="text-button" onClick={event => closeNotice(event.currentTarget)}>关闭</button></div>}
     {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} />
       <span>{localizedServerText(data.registryError, 'px.registryWarning')}</span></div>}
 
