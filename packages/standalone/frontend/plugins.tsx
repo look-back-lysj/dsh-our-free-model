@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { AlertCircle, Boxes, Check, Download, ExternalLink, Eye, Loader2, Lock, Network, Puzzle, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
-import { Button, Field, Select, Segmented, Status, Tabs } from './components/ui'
+import { Button, Field, InlineNotice, PageHeader, PageState, Select, Segmented, Status, Tabs } from './components/ui'
 import { Dialog } from './components/dialog'
 import { t } from './i18n.mjs'
 import { failureMessage, localizedServerText } from './management'
@@ -162,6 +162,10 @@ function soakHint(update: PluginUpdate | undefined): string {
   return `观察窗口还剩约 ${hours} 小时（新版本上线后先沉淀，防供应链投毒）；也可手动立即更新`
 }
 
+function canInstallVersion(entry: PluginRegistryEntry) {
+  return entry.installable === true || entry.versions?.some(version => version.installable === true) === true
+}
+
 export function Plugins({ summary, host, active }: { summary: Summary; host: Host; active: boolean }) {
   const [data, setData] = useState<Marketplace>()
   const [tab, setTab] = useState<Tab>('installed')
@@ -171,12 +175,15 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState<string | { message: string; source: HTMLButtonElement }>('')
-  const headingRef = useRef<HTMLHeadingElement>(null)
+  const pageRef = useRef<HTMLElement>(null)
+  const activeTab = () => pageRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null
   const [installTarget, setInstallTarget] = useState<PluginRegistryEntry>()
   const [installOpen, setInstallOpen] = useState(false)
   const [installVersion, setInstallVersion] = useState('')
   const [installError, setInstallError] = useState('')
   const [versionTarget, setVersionTarget] = useState<PluginRecord>()
+  const [versionOpen, setVersionOpen] = useState(false)
+  const historyHeading = useRef<HTMLHeadingElement>(null)
   const [history, setHistory] = useState<PluginVersion[]>()
   const [historyError, setHistoryError] = useState('')
   const [historyAttempt, setHistoryAttempt] = useState(0)
@@ -195,7 +202,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     if (busy !== '' || entry.pinnedVersion) return
     setInstallTarget(entry)
     setInstallOpen(true)
-    setInstallVersion(entry.version)
+    setInstallVersion(entry.installable === true ? entry.version : entry.versions?.find(version => version.installable === true)?.version ?? entry.version)
     setInstallError('')
   }
 
@@ -217,7 +224,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }
 
   useEffect(() => { if (active) void load() }, [active])
-  useEffect(() => { if (notice === '') return; const timer = window.setTimeout(() => setNotice(''), 5000); return () => window.clearTimeout(timer) }, [notice])
+  useEffect(() => { if (notice === '' || typeof notice !== 'string') return; const timer = window.setTimeout(() => setNotice(''), 5000); return () => window.clearTimeout(timer) }, [notice])
 
   const act = async (path: string, body: unknown, key: string, inlineError?: (message: string) => void): Promise<boolean> => {
     if (busy !== '' || mutationBusy.current) return false
@@ -263,7 +270,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   const managedRecord = versionTarget === undefined ? undefined : data?.installed.find(record => record.id === versionTarget.id)
   useEffect(() => {
-    if (versionTarget === undefined) return
+    if (!versionOpen || versionTarget === undefined) return
     let cancelled = false
     setHistory(undefined)
     setHistoryError('')
@@ -271,11 +278,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       .then(result => { if (!cancelled) setHistory(result.versions) })
       .catch(reason => { if (!cancelled) setHistoryError(reason instanceof Error ? reason.message : '版本历史加载失败') })
     return () => { cancelled = true }
-  }, [versionTarget?.id, historyAttempt])
+  }, [versionOpen, versionTarget?.id, historyAttempt])
 
   const openVersions = (record: PluginRecord) => {
     if (busy !== '') return
     setVersionTarget(record)
+    setVersionOpen(true)
     setRollbackVersion('')
     setVersionError('')
     setHistory(undefined)
@@ -284,7 +292,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
 
   const pinVersion = async (record: PluginRecord) => {
     const version = record.pinnedVersion ? null : record.version
-    if (await act('/plugins/pin', { id: record.id, version }, `pin:${record.id}`, setVersionError)) {
+    if (await act('/plugins/pin', { id: record.id, version }, `pin:${record.id}`, versionOpen ? setVersionError : undefined)) {
       setNotice(version === null ? '已取消固定；现在可手动更新，自动更新将重新经过观察窗口。' : `已固定 v${version}；单独、批量和自动更新均跳过此插件。`)
       setHistoryAttempt(current => current + 1)
     }
@@ -295,6 +303,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     if (!selected) return
     if (await act('/plugins/rollback', { id: record.id, version: selected.version }, `rollback:${record.id}`, setVersionError)) {
       setNotice(`已回滚并固定到 v${selected.version}；需要更新时请先取消固定。`)
+      // The confirm button leaves the tree on success. Return to the stable history heading.
+      if (document.activeElement?.closest('#plugin-version-dialog')) historyHeading.current?.focus()
       setRollbackVersion('')
       setHistoryAttempt(current => current + 1)
     }
@@ -343,6 +353,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const installSelection = installChoices.find(candidate => candidate.version === installVersion)
   const selectedInstallable = installSelection?.installable === true && !installTarget?.pinnedVersion
   const installDisclosure = installSelection ?? {}
+  const rollbackChoices = history?.filter(candidate => candidate.rollbackAvailable === true) ?? []
+  const rollbackSelection = rollbackChoices.find(candidate => candidate.version === rollbackVersion)
 
   const openPluginPage = (record: PluginRecord, page: PluginRecord['pages'][number]) => {
     host.navigate(`plugin:${record.id}:${page.id}`)
@@ -383,7 +395,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const closeNotice = (button: HTMLButtonElement) => {
     if (typeof notice !== 'string' && document.activeElement === button) {
       const { source } = notice
-      let target: HTMLElement | null = headingRef.current
+      let target: HTMLElement | null = pageRef.current?.querySelector('h1') ?? null
       if (source.isConnected && source.getClientRects().length && !source.closest('[inert]')) {
         target = source.disabled ? source.closest('article')?.querySelector('.plugin-title strong') ?? target : source
       }
@@ -667,8 +679,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       </div>
       {renderMarketStats(entry.id, marketStat)}
       <div className="plugin-actions">
-        {!entry.installed && <Button onClick={() => openInstall(entry)} disabled={!entry.installable || busy !== ''}>{entry.installable ? <><Download size={14} />安装</> : '当前版本不兼容'}</Button>}
-        {entry.installed && !entry.pinnedVersion && entry.updateAvailable && <Button onClick={() => openInstall(entry)} disabled={!entry.installable || busy !== ''}>更新到 v{entry.version}</Button>}
+        {!entry.installed && <Button onClick={() => openInstall(entry)} disabled={!canInstallVersion(entry) || busy !== ''}>{canInstallVersion(entry) ? <><Download size={14} />安装</> : '当前版本不兼容'}</Button>}
+        {entry.installed && !entry.pinnedVersion && entry.updateAvailable && <Button onClick={() => openInstall(entry)} disabled={!canInstallVersion(entry) || busy !== ''}>更新到 v{entry.version}</Button>}
         {entry.installed && entry.pinnedVersion ? <span className="plugin-muted"><Lock size={14} />已固定 v{entry.pinnedVersion}，更新已暂停</span>
           : entry.installed && !entry.updateAvailable && <span className="plugin-muted"><Check size={14} />已是最新</span>}
         {entry.installed && <Button variant="ghost" onClick={() => { const record = data?.installed.find(item => item.id === entry.id); if (record) openVersions(record) }} disabled={busy !== ''}>版本管理</Button>}
@@ -712,15 +724,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const filtersActive = needle !== '' || kindFilter !== 'all'
   const statsConnection = marketConnection(data?.marketStats)
 
-  return <section className="plugins-page" data-testid="plugins-page" aria-busy={data === undefined && busy === 'load'}>
-    <header className="plugins-header">
-      <div><span className="eyebrow">扩展</span><h1 ref={headingRef}>插件中心</h1>
-        <p>渠道、增强与页面都走同一套签名清单、权限与沙箱；内置能力也在这里登记。</p></div>
-      <div className="plugin-actions">
-        <Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />刷新</Button>
+  return <section ref={pageRef} className="plugins-page" data-testid="plugins-page" aria-busy={data === undefined && busy === 'load'}>
+    <PageHeader title={t('nav.plugins')} description="管理扩展的安装、权限和版本。" actions={<>
+        <Button variant="ghost" onClick={() => void load()} busy={busy === 'load'} disabled={busy !== '' && busy !== 'load'}><RefreshCw size={14} />刷新</Button>
         <Button variant="ghost" onClick={() => void refreshRegistry()} disabled={busy !== ''}>{busy === 'refresh' ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}刷新市场</Button>
         <label className="plugin-import" title="从清单文件恢复插件（不含密钥）">
-          <input type="file" accept="application/json,.json" disabled={busy !== ''} hidden
+          <input type="file" accept="application/json,.json" disabled={busy !== ''}
             onChange={event => { const file = event.target.files?.[0]; if (file !== undefined) void importShelf(file); event.target.value = '' }} />
           <Upload size={14} />导入清单
         </label>
@@ -728,7 +737,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         <Button onClick={() => void updateAll()} disabled={busy !== '' || updateProgress !== null || updateCandidates.length === 0} title={updateCandidates.length === 0 ? '没有可更新的插件' : undefined}>
           {updateProgress !== null ? `更新中 ${updateProgress.done}/${updateProgress.total}` : `全部更新${updateCandidates.length > 0 ? `（${updateCandidates.length}）` : ''}`}
         </Button>
-      </div>
+    </>} />
       <div className="plugins-subrow">
         <label className="plugin-switch" title="注册表定时刷新时，自动安装已过观察窗口且处于启用状态的更新；已固定的插件始终跳过">
           <input type="checkbox" checked={data?.settings.autoUpdateExtensions === true} onChange={() => void toggleAutoUpdate()} disabled={busy !== ''} /><span>自动更新插件</span>
@@ -738,9 +747,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           <small>{freshnessLabel(registryMeta.fetchedAt)}</small>
         </span> : <span className="plugin-source stale">索引来源未知 · 更新时间未知</span>}
       </div>
-    </header>
 
-    {data !== undefined && error && <div className="notice error-notice" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
+    {data !== undefined && error && <InlineNotice tone="error" role="alert">{error}</InlineNotice>}
     {notice && <div className="notice" role="status">{typeof notice === 'string' ? notice : notice.message}
       <button className="text-button" onClick={event => closeNotice(event.currentTarget)}>关闭</button></div>}
     {data?.registryError && <div className="notice" role="status"><ShieldAlert size={16} />
@@ -771,13 +779,25 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           </label>
         </div>}
         {data === undefined ? (error
-          ? <div className="plugin-load-error" role="alert"><AlertCircle size={16} /><span>{error}</span><Button variant="ghost" onClick={() => void load()} disabled={busy !== ''}><RefreshCw size={14} />{t('action.retry')}</Button></div>
-          : skeleton()) : <div className="plugin-grid">
+          ? <PageState heading="h2" layout="inset" kind="error" title="插件中心加载失败" detail={error}
+            actions={<Button variant="outline" onClick={() => {
+              pageRef.current?.querySelector<HTMLButtonElement>('.ui-page-actions button')?.focus()
+              void load()
+            }}><RefreshCw aria-hidden="true" />{t('action.retry')}</Button>} />
+          : <><p className="ui-sr-only" role="status">正在读取插件目录…</p>{skeleton()}</>) : <div className="plugin-grid">
           {view === 'installed' ? (installed.length ? installed.map(renderInstalledCard)
-            : <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '还没有安装插件。到“发现”里挑一个，或在下方用开发者模式安装本地包。'}</p>)
+            : <PageState heading="h2" layout="inset" kind="empty" title={needle ? '没有匹配的插件' : '还没有安装插件'}
+              detail={needle ? undefined : '可以从市场安装，或用开发者模式安装本地包。'}
+              actions={<Button variant="outline" onClick={() => {
+                if (needle) clearFilters()
+                else setTab('discover')
+                requestAnimationFrame(() => activeTab()?.focus())
+              }}>{needle ? '清除筛选' : '发现插件'}</Button>} />)
             : view === 'discover' ? (registry.length ? registry.map(renderRegistryCard)
-              : <p className="plugin-empty">{filtersActive ? <>没有匹配的插件。<button className="text-button" onClick={clearFilters}>清除筛选</button></> : '市场为空。'}</p>)
-              : builtins.length ? builtins.map(renderBuiltinCard) : <p className="plugin-empty">没有匹配的内置能力。</p>}
+              : <PageState heading="h2" layout="inset" kind="empty" title={filtersActive ? '没有匹配的插件' : '市场暂无插件'}
+                actions={filtersActive && <Button variant="outline" onClick={() => { clearFilters(); pageRef.current?.querySelector<HTMLInputElement>('.plugin-search input')?.focus() }}>清除筛选</Button>} />)
+              : builtins.length ? builtins.map(renderBuiltinCard) : <PageState heading="h2" layout="inset" kind="empty" title="没有匹配的内置能力"
+                actions={needle && <Button variant="outline" onClick={() => { clearFilters(); pageRef.current?.querySelector<HTMLInputElement>('.plugin-search input')?.focus() }}>清除筛选</Button>} />}
         </div>}
       </>}
     </Tabs>
@@ -800,43 +820,84 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         <li key={`${entry.at}-${index}`}><span>{new Date(entry.at).toLocaleString()}</span><strong>{AUDIT_LABEL[entry.action] ?? entry.action}</strong><code>{entry.id}</code>{entry.version && <span>v{entry.version}</span>}{entry.enabled !== undefined && <span>{entry.enabled ? '启用' : '停用'}</span>}</li>)}</ul>}
     </section>
 
-    {versionTarget !== undefined && <div className="plugin-modal-backdrop" role="presentation" onClick={() => { if (busy === '') setVersionTarget(undefined) }}>
-      <div className="plugin-modal" role="dialog" aria-modal="true" aria-label="版本管理" data-testid="plugin-version-dialog" aria-busy={busy !== '' || history === undefined && !historyError} onClick={event => event.stopPropagation()}>
-        <header><h2>版本管理 · {versionTarget.name}</h2><button className="text-button" onClick={() => setVersionTarget(undefined)} disabled={busy !== ''} aria-label="关闭版本管理"><X size={16} /></button></header>
-        {managedRecord === undefined ? <p className="plugin-error" role="alert">插件已卸载，请关闭此窗口并刷新列表。</p> : <>
-          <p className="plugin-sub">{managedRecord.id} · 当前 v{managedRecord.version}{managedRecord.pinnedVersion ? ` · 已固定 v${managedRecord.pinnedVersion}` : ' · 未固定'}</p>
-          <div className="plugin-actions"><Button variant="ghost" onClick={() => void pinVersion(managedRecord)} disabled={busy !== ''}>{busy.startsWith('pin:') ? '保存中…' : managedRecord.pinnedVersion ? '取消固定' : '固定当前版本'}</Button></div>
-          <p className="plugin-muted">固定后单独、批量与自动更新都会跳过此插件。回滚会同时固定目标版本，保留配置、密钥与启停状态。</p>
-          {versionError && <p className="plugin-error" role="alert">{versionError}</p>}
-          {historyError && <div className="plugin-load-error" role="alert"><span>{historyError}</span><Button variant="ghost" onClick={() => setHistoryAttempt(value => value + 1)} disabled={busy !== ''}>重试历史</Button></div>}
-          {history === undefined && !historyError && <p className="plugin-muted" role="status">正在加载签名版本历史…</p>}
-          {history !== undefined && <>
-            <ul className="plugin-version-list" aria-label="签名版本历史">{history.map(candidate => <li key={candidate.version}>
+    {versionTarget !== undefined && <Dialog open={versionOpen} id="plugin-version-dialog"
+      title={`版本管理 · ${versionTarget.name}`} className="atlas-install-dialog" busy={busy !== ''}
+      restoreFocus={activeTab} onClose={() => setVersionOpen(false)}
+      footer={<footer className="plugin-install-footer">
+        {busy.startsWith('rollback:') && <p role="status">正在回滚并固定插件版本…</p>}
+        <Button variant="ghost" onClick={() => setVersionOpen(false)} disabled={busy !== ''}>{t('action.close')}</Button>
+        {managedRecord && rollbackSelection && <Button variant="primary" busy={busy.startsWith('rollback:')}
+          disabled={busy !== '' && !busy.startsWith('rollback:')} onClick={() => void rollback(managedRecord)}>确认回滚</Button>}
+      </footer>}>
+      <div className="plugin-install-body" data-testid="plugin-version-dialog">
+        {managedRecord === undefined ? <InlineNotice tone="warning" role="alert">插件已卸载，请关闭此窗口并刷新列表。</InlineNotice> : <>
+          {versionError && <InlineNotice className="plugin-dialog-error" tone="error" role="alert">{versionError}</InlineNotice>}
+          <section className="plugin-install-identity">
+            <div className="plugin-install-mark"><Puzzle aria-hidden="true" /></div>
+            <div><h3>{managedRecord.name}</h3><p><code>{managedRecord.id}</code> · 当前 v{managedRecord.version}{managedRecord.pinnedVersion ? ` · 已固定 v${managedRecord.pinnedVersion}` : ' · 未固定'}</p></div>
+          </section>
+          <section className="plugin-install-disclosures">
+            <section><h3><Lock aria-hidden="true" />{t('px.permissions')}</h3>
+              {permissionList(managedRecord).length
+                ? <ul>{permissionList(managedRecord).map(row => <li key={row}>{row}</li>)}</ul>
+                : <p>{t('px.noPermissions')}</p>}
+            </section>
+          </section>
+          <div className="plugin-version-pin">
+            <p>固定后将跳过插件更新。回滚会固定目标版本，保留配置、密钥和启停状态。</p>
+            <Button variant="outline" onClick={() => void pinVersion(managedRecord)} busy={busy.startsWith('pin:')}
+              disabled={busy !== '' && !busy.startsWith('pin:')}>{managedRecord.pinnedVersion ? '取消固定' : '固定当前版本'}</Button>
+          </div>
+          <section className="plugin-history">
+            <h3 ref={historyHeading} tabIndex={-1}>签名版本历史</h3>
+            {historyError && <InlineNotice tone="error" role="alert" actions={<Button variant="outline" onClick={() => {
+              historyHeading.current?.focus()
+              setHistoryAttempt(value => value + 1)
+            }} disabled={busy !== ''}>重试历史</Button>}>{historyError}</InlineNotice>}
+            {history === undefined && !historyError && <p className="plugin-muted" role="status">正在加载签名版本历史…</p>}
+            {history !== undefined && <ul className="plugin-version-list" aria-label="签名版本历史">{history.map(candidate => <li key={candidate.version}>
               <strong>v{candidate.version}</strong>
               <span>{candidate.current ? '当前版本' : candidate.source === 'registry' ? '签名市场' : '本地记录'}{candidate.pinned ? ' · 已固定' : ''}{candidate.installable === false && !candidate.current ? ` · 不兼容或不可安装${candidate.minHost ? `（需要主机 ≥ ${candidate.minHost}）` : ''}` : ''}</span>
               {candidate.publishedAt && <small>{new Date(candidate.publishedAt).toLocaleString()}</small>}
-            </li>)}</ul>
-            {history.some(candidate => candidate.rollbackAvailable === true) ? <>
-              <label className="plugin-field"><span>回滚到签名版本</span><Select aria-label="回滚版本" value={rollbackVersion} onChange={event => { setRollbackVersion(event.target.value); setVersionError('') }} disabled={busy !== ''}>
-                <option value="">请选择旧版本</option>
-                {history.filter(candidate => candidate.rollbackAvailable === true).map(candidate => <option key={candidate.version} value={candidate.version}>{candidate.version}</option>)}
-              </Select></label>
-              {rollbackVersion && <div className="plugin-permissions"><strong>确认回滚至 v{rollbackVersion} 并固定</strong><p className="plugin-muted">旧版本可能缺少新修复；以下是该版本声明的权限和依赖。</p>
-                <ul>{[...permissionList(history.find(candidate => candidate.version === rollbackVersion) ?? {}), ...dependencyList(history.find(candidate => candidate.version === rollbackVersion) ?? {})].map(row => <li key={row}>{row}</li>)}</ul>
-                <Button onClick={() => void rollback(managedRecord)} disabled={busy !== ''}>{busy.startsWith('rollback:') ? '回滚中…' : '确认回滚'}</Button>
-              </div>}
-            </> : <p className="plugin-muted">签名目录没有可回滚的兼容旧版本；不会用本机残留文件冒充历史制品。</p>}
-          </>}
+            </li>)}</ul>}
+          </section>
+          {history !== undefined && (rollbackChoices.length ? <>
+            <Field label="回滚版本" help="旧版本可能缺少后来发布的修复。">{field =>
+              <Select {...field} value={rollbackVersion} onChange={event => { setRollbackVersion(event.target.value); setVersionError('') }} disabled={busy !== ''}>
+                <option value="">请选择签名旧版本</option>
+                {rollbackChoices.map(candidate => <option key={candidate.version} value={candidate.version}>{candidate.version}</option>)}
+              </Select>}
+            </Field>
+            {rollbackSelection && <section className="plugin-install-disclosures">
+              <section><h3><Lock aria-hidden="true" />v{rollbackVersion} · {t('px.permissions')}</h3>
+                {permissionList(rollbackSelection).length ? <ul>{permissionList(rollbackSelection).map(row => <li key={row}>{row}</li>)}</ul> : <p>{t('px.noPermissions')}</p>}
+              </section>
+              <section><h3><Boxes aria-hidden="true" />{t('px.dependencies')}</h3>
+                {dependencyList(rollbackSelection).length ? <ul>{dependencyList(rollbackSelection).map(row => <li key={row}>{row}</li>)}</ul> : <p>{t('px.noDependencies')}</p>}
+              </section>
+            </section>}
+          </> : <p className="plugin-muted">签名目录中没有可回滚的兼容旧版本。</p>)}
         </>}
-        <div className="plugin-actions"><Button variant="ghost" onClick={() => setVersionTarget(undefined)} disabled={busy !== ''}>关闭</Button></div>
       </div>
-    </div>}
+    </Dialog>}
 
     {installTarget !== undefined && <Dialog open={installOpen} className="atlas-install-dialog"
       title={t(installTarget.installed ? 'px.update' : 'px.install')} busy={busy !== ''} onClose={() => setInstallOpen(false)}
-      restoreFocus={() => document.querySelector<HTMLElement>('.plugins-page [role="tab"][aria-selected="true"]')}>
+      restoreFocus={activeTab}
+      footer={<footer className="plugin-install-footer">
+        {busy.startsWith('install:') && <p role="status">{t(installTarget.installed ? 'px.updating' : 'px.installing')}</p>}
+        <Button variant="ghost" onClick={() => setInstallOpen(false)} disabled={busy !== ''}>{t('px.cancel')}</Button>
+        <Button variant="primary" busy={busy.startsWith('install:')} disabled={!selectedInstallable || (busy !== '' && !busy.startsWith('install:'))}
+          onClick={async () => {
+            if (await act('/plugins/install', { id: installTarget.id, version: installVersion }, 'install:' + installTarget.id, setInstallError)) {
+              setInstallOpen(false)
+            }
+          }}>
+          <Download aria-hidden="true" />{t(installTarget.installed ? 'px.updateConfirm' : 'px.installConfirm')}
+        </Button>
+      </footer>}>
       <div className="plugin-install-body">
-        {installError && <p className="plugin-error" role="alert">{installError}</p>}
+        {installError && <InlineNotice className="plugin-dialog-error" tone="error" role="alert">{installError}</InlineNotice>}
         <section className="plugin-install-identity">
           <div className="plugin-install-mark"><Puzzle aria-hidden="true" /></div>
           <div><p>{t(installTarget.verified === true ? 'px.installSource' : 'px.installSourceUnknown')} · {KIND_LABEL[kindOf(installTarget)]}</p><h3>{installTarget.name}</h3>
@@ -856,7 +917,8 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
             <Status tone={selectedInstallable ? 'success' : 'warning'}>{selectedInstallable ? '所选版本与当前主机兼容' : '所选版本不兼容或兼容性未知'}</Status>
             {installTarget.installedVersion && <span>已安装 v{installTarget.installedVersion}</span>}
             {installTarget.pinnedVersion && <span>已固定 v{installTarget.pinnedVersion}</span>}
-            {installTarget.apiVersion && <span>插件 API {installTarget.apiVersion}</span>}
+            {installSelection?.apiVersion && <span>插件 API {installSelection?.apiVersion}</span>}
+            {installSelection?.minHost && <span>主程序 ≥ {installSelection?.minHost}</span>}
           </div>
         </section>}
         <div className="plugin-install-disclosures">
@@ -890,15 +952,6 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
           {installTarget.repository && <Button asChild variant="ghost" size="sm"><a href={installTarget.repository} target="_blank" rel="noopener noreferrer">{t('px.repository')}<ExternalLink aria-hidden="true" /></a></Button>}
         </div>}
       </div>
-      <footer className="plugin-install-footer">
-        {busy.startsWith('install:') && <p role="status">{t(installTarget.installed ? 'px.updating' : 'px.installing')}</p>}
-        <Button variant="ghost" onClick={() => setInstallOpen(false)} disabled={busy !== ''}>{t('px.cancel')}</Button>
-        <Button variant="primary" busy={busy.startsWith('install:')} disabled={!selectedInstallable || (busy !== '' && !busy.startsWith('install:'))}
-          onClick={() => void act('/plugins/install', { id: installTarget.id, version: installVersion }, `install:${installTarget.id}`, setInstallError)
-            .then(ok => { if (ok) setInstallOpen(false) })}>
-          <Download aria-hidden="true" />{t(installTarget.installed ? 'px.updateConfirm' : 'px.installConfirm')}
-        </Button>
-      </footer>
     </Dialog>}
   </section>
 }

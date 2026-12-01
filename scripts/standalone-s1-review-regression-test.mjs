@@ -44,10 +44,10 @@ function iframeDocument(version, height, hold = false) {
 }
 
 async function withSite(options, run) {
-  const { width = 1440, sponsor = false, ...stateOverride } = options
+  const { width = 1440, height = width === 390 ? 844 : 900, sponsor = false, ...stateOverride } = options
   const state = { summary: 200, stats: 200, statsRequests: stats.requests, routing: 200, plugin: { ...plugin }, authenticated: true,
     rpcVersions: [], ...stateOverride }
-  const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390,
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width === 390,
     locale: 'en-US', colorScheme: 'dark', reducedMotion: 'reduce' })
   if (!sponsor) await context.addInitScript(({ key, day }) => { if (window.top === window) localStorage.setItem(key, day) }, { key: SPONSOR_DAY_KEY, day: sponsorLocalDay() })
   const page = await context.newPage()
@@ -60,7 +60,10 @@ async function withSite(options, run) {
     const endpoint = new URL(route.request().url()).pathname.slice('/api/management'.length)
     const answer = (json, status = 200) => route.fulfill({ status, json })
     if (endpoint.startsWith('/plugins/assets/')) {
-      if (state.assetGate) await state.assetGate.promise
+      if (state.assetGate && route.request().method() === 'HEAD') await state.assetGate.promise
+      if (endpoint.endsWith('/no-bridge.html')) {
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><p>本机测试文件没有页面桥</p>' })
+      }
       const version = endpoint.slice(-7, -5)
       if (!['v1', 'v2'].includes(version)) return answer({ error: 'Missing test asset' }, 404)
       return route.fulfill({ contentType: 'text/html', body: iframeDocument(version, version === 'v1' ? 410 : 640, state.hold === true && version === 'v1') })
@@ -132,24 +135,50 @@ test('P1.1 同 ID 的新 URL 重新握手、接收尺寸、回复 RPC 并终止�
   })
 })
 
-test('P1.1 与 P1.5 新 URL 重新载入，错误会超时播报并给出恢复入口', async () => {
-  await withSite({}, async (page, state) => {
+test('P1.1 与 P1.5 新 URL 区分快速 404 和成功取文件后的握手超时', async () => {
+  await withSite({ width: 390, height: 436 }, async (page, state) => {
     await goto(page, plugin.id)
     await page.frameLocator('iframe').getByText('桥已回复 v1').waitFor()
+    const section = page.getByTestId('plugin-page')
+    const error = section.locator('[data-state="error"]')
+    const back = error.getByRole('button', { name: '返回插件中心', exact: true })
+    const refreshControl = section.getByRole('button', { name: '刷新', exact: true })
+    const missing = page.waitForResponse(response => response.url().endsWith('/missing.html') && response.request().method() === 'HEAD')
     changePlugin(state, 'missing')
     await refresh(page)
-    await page.locator('.plugin-page-pending').waitFor()
-    const error = page.locator('[data-state="error"]')
-    await error.getByRole('alert').getByRole('heading', { name: '插件页面未能加载' }).waitFor({ timeout: 13_000 })
-    await error.getByRole('button', { name: '返回插件中心' }).waitFor()
+    assert.equal((await missing).status(), 404)
+    await error.getByRole('alert').getByRole('heading', { name: '插件页面未能加载' }).waitFor()
+    await error.getByText('当前服务已不再提供此页面。', { exact: false }).waitFor()
+    await back.waitFor()
     assert.equal(await error.getByRole('button', { name: '重试', exact: true }).count(), 0, '卡内不得重复恢复动作')
-    await page.getByTestId('plugin-page').getByRole('button', { name: '刷新', exact: true }).waitFor()
+    await refreshControl.waitFor()
+    assert.equal(await section.locator('iframe').count(), 0, '404 已确认，无需创建 iframe 等待超时')
+
+    const reads = Promise.all(['HEAD', 'GET'].map(method => page.waitForResponse(response =>
+      response.url().endsWith('/no-bridge.html') && response.request().method() === method)))
+    changePlugin(state, 'no-bridge')
+    await refresh(page)
+    assert.deepEqual((await reads).map(response => response.status()), [200, 200])
+    const waiting = section.locator('.plugin-page-pending')
+    await waiting.getByText('等待插件初始化', { exact: true }).waitFor()
+    assert.equal(await waiting.locator('[aria-current=step]').textContent(), '等待插件初始化')
+    assert.equal(await section.locator('iframe').evaluate(node => node.hidden), true, '未握手的页面保持隐藏')
+    await refreshControl.focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await activeIs(waiting.getByRole('button', { name: '返回插件中心' })), true)
+    const frameWait = performance.now()
+    await error.getByRole('alert').getByRole('heading', { name: '插件页面未能加载' }).waitFor({ timeout: 13_000 })
+    assert.ok(performance.now() - frameWait >= 9000, '文件成功时必须等真实握手期限，而非提前报错')
+    await error.getByText('页面文件可能已被卸载或校验失败。', { exact: false }).waitFor()
+    assert.equal(await activeIs(back), true, '握手超时后应聚焦可见的返回按钮')
+    assert.equal(await error.getByRole('button', { name: '重试', exact: true }).count(), 0)
+    await refreshControl.waitFor()
   })
 })
 
 test('终验 P1 动态插件页键盘刷新保持同一焦点按钮，失败重试也不丢焦点', async () => {
   const gate = Promise.withResolvers()
-  await withSite({ width: 390 }, async (page, state) => {
+  await withSite({ width: 390, height: 436 }, async (page, state) => {
     await goto(page, plugin.id)
     await page.frameLocator('iframe').getByText('桥已回复 v1').waitFor()
     const section = page.getByTestId('plugin-page')
@@ -187,13 +216,27 @@ test('终验 P1 动态插件页键盘刷新保持同一焦点按钮，失败重�
     assert.equal(await button.evaluate(node => node === document.activeElement), true)
     assert.equal(await error.getByRole('button', { name: '重试', exact: true }).count(), 0)
     assert.equal(await error.getByRole('button', { name: '返回插件中心' }).count(), 1)
-    await refreshControl.press('Enter')
-    await page.locator('.plugin-page-pending').waitFor()
-    assert.equal(await button.evaluate(node => node.isConnected), true)
-    assert.equal(await button.evaluate(node => node === document.activeElement), true, '重试后焦点必须回到稳定刷新按钮')
-    assert.equal(await frameContent.getAttribute('aria-busy'), 'true')
-    assert.equal(await pending.count(), 1)
-    assert.equal(await pending.isVisible(), true)
+    const retryGate = Promise.withResolvers()
+    state.assetGate = retryGate
+    try {
+      await refreshControl.press('Enter')
+      await page.locator('.plugin-page-pending').waitFor()
+      assert.equal(await button.evaluate(node => node.isConnected), true)
+      assert.equal(await button.evaluate(node => node === document.activeElement), true, '重试后焦点必须回到稳定刷新按钮')
+      assert.equal(await frameContent.getAttribute('aria-busy'), 'true')
+      assert.equal(await pending.count(), 1)
+      assert.equal(await pending.isVisible(), true)
+      await page.keyboard.press('Tab')
+      const loadingBack = section.locator('.plugin-page-pending').getByRole('button', { name: '返回插件中心' })
+      assert.equal(await activeIs(loadingBack), true, '加载态返回可通过键盘到达')
+      state.assetGate = undefined
+      retryGate.resolve()
+      const errorBack = error.getByRole('button', { name: '返回插件中心' })
+      await errorBack.waitFor()
+      assert.equal(await activeIs(errorBack), true, '404 后焦点应到错误态返回按钮')
+    } finally {
+      retryGate.resolve()
+    }
   })
 })
 

@@ -1,27 +1,7 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   Our Free Model · 独立端控制台 — 插件中心
-
-   市场 / 已安装 / 内置 / 开发者模式四块。卡片网格 + 类型筛选条 +
-   安装确认弹层 + 操作审计。
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-.plugins-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.plugins-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.plugins-header > div:first-child { min-width: 0; }
-.plugins-header h1 { margin: 4px 0 3px; font-size: 22px; line-height: 1.25; }
-.plugins-header p { margin: 0; max-width: 620px; font-size: 11.5px; line-height: 1.6; color: var(--fg-2); }
+/* 插件中心目录与版本、安装确认层。 */
+.plugins-page { display: grid; gap: var(--s-3); min-width: 0; }
+.plugins-page .ui-page-header { margin-block-end: 0; }
+.plugins-page .ui-page-actions { flex-wrap: wrap; }
 .plugin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .plugin-actions .danger { color: var(--err); }
 
@@ -89,47 +69,21 @@
 .plugin-kindcount { font: var(--type-label); font-variant-numeric: tabular-nums; color: var(--fg-2); }
 .plugin-kindbar [aria-pressed="true"] .plugin-kindcount { color: inherit; }
 
-/* ── 卡片网格 ─────────────────────────────────────────────────────────────── */
 .plugin-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-.plugin-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
   min-width: 0;
-  padding: 15px;
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-lg);
-  background: var(--bg-1);
-  box-shadow: var(--shadow-sm);
-  overflow: hidden;
-  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
-  transition: transform var(--dur-base) var(--ease-spring);
+  gap: var(--s-3);
 }
-.plugin-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--line-2);
+.plugin-card {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-4);
+  border: var(--hairline) solid var(--line-2);
+  border-radius: var(--r-3);
+  background: var(--atlas-group);
 }
-/* 左缘一道 2px 竖条表达类型 —— 单色体系里用明度差而不是色相区分 */
-.plugin-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2px;
-  background: var(--line-2);
-}
-.plugin-card.kind-channel::before { background: var(--fg-1); }
-.plugin-card.kind-enhancement::before { background: var(--fg-2); }
-.plugin-card.kind-page::before { background: var(--fg-3); }
 .plugin-card.builtin { background: var(--bg-2); }
-.plugin-card.builtin::before { background: var(--fg-0); }
 
 .plugin-card > header { display: flex; align-items: flex-start; gap: 11px; }
 .plugin-icon {
@@ -180,14 +134,19 @@
   color: var(--fg-2);
 }
 .plugin-provenance.warning { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
-.plugin-meta-btn,
-.plugin-tag { cursor: pointer;  }
+button.plugin-meta-btn,
+button.plugin-tag {
+  min-width: var(--target);
+  min-height: var(--target);
+  cursor: pointer;
+}
+.plugin-meta > :is(button, span) { max-width: 100%; overflow-wrap: anywhere; }
 .plugin-meta-btn:hover,
 .plugin-tag:hover { color: var(--fg-0); border-color: var(--line-2); }
 .plugin-market-stats { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-2); }
 .plugin-market-counts { font-size: 10px; line-height: 1.5; color: var(--fg-2); }
 .plugin-market-counts.unknown { color: var(--fg-3); }
-.plugin-like { flex: none; min-height: 28px; padding: 3px 8px; }
+.plugin-like { flex: none; min-height: var(--target); padding: 3px 8px; }
 .plugin-market-sort { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--fg-2); font-size: 11px; }
 .plugin-badge.warning { border-color: var(--warn-line); background: var(--warn-soft); color: var(--warn); }
 .plugin-error {
@@ -220,21 +179,6 @@
   font-size: 10.5px;
   color: var(--fg-3);
 }
-.plugin-empty {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 26px;
-  border: 1px dashed var(--line-2);
-  border-radius: var(--r-lg);
-  background: var(--bg-1);
-  font-size: 11.5px;
-  text-align: center;
-  color: var(--fg-2);
-}
-
 /* 封面横幅：4:3 渐隐图，弱网失败就整条消失 */
 .plugin-cover {
   position: relative;
@@ -366,32 +310,6 @@
 .plugin-audit code { font-family: var(--mono-font); color: var(--fg-1); }
 
 /* ── 安装弹层 ─────────────────────────────────────────────────────────────── */
-.plugin-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 22px;
-  background: rgb(0 0 0 / 46%);
-  animation: m-fade var(--dur-base) ease both;
-}
-.plugin-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  width: min(560px, 100%);
-  max-height: 86vh;
-  padding: 18px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-xl);
-  background: var(--bg-1);
-  box-shadow: var(--shadow-lg);
-  overflow: auto;
-  animation: m-rise var(--dur-base) var(--ease-out-expo) both;
-}
-.plugin-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.plugin-modal h2 { font-size: 16px; overflow-wrap: anywhere; }
 .plugin-kindchip {
   padding: 2px 9px;
   border: 1px solid var(--line-2);
@@ -432,12 +350,15 @@
 .plugin-permissions li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .plugin-permissions li svg { flex: none; color: var(--fg-3); }
 /* 签名版本历史：当前、固定与不兼容状态在同一行披露。 */
-.plugin-version-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; max-height: 230px; overflow: auto; list-style: none; }
+.plugin-history { display: grid; gap: var(--s-2); }
+.plugin-history h3 { font: var(--type-h3); }
+.plugin-version-pin { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
+.plugin-version-pin p { flex: 1 1 180px; color: var(--fg-2); font: var(--type-compact); }
+.plugin-version-list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .plugin-version-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px; border: 1px solid var(--line-1); border-radius: var(--r-sm); background: var(--bg-2); font-size: 11px; }
 .plugin-version-list strong { font-family: var(--mono-font); color: var(--fg-0); }
 .plugin-version-list span { color: var(--fg-2); overflow-wrap: anywhere; }
 .plugin-version-list small { margin-left: auto; color: var(--fg-3); }
-.plugin-modal .plugin-error { overflow-wrap: anywhere; }
 
 /* 更新内容：newest-first 发布说明 */
 .plugin-changelog {
@@ -492,22 +413,14 @@
 .plugin-market-connection[data-state="cached"] { border-color: var(--warn-line); }
 @media (max-width: 720px) {
   .plugin-grid { grid-template-columns: minmax(0, 1fr); }
-  .plugins-header,
   .plugins-page .ui-tabs-bar { align-items: stretch; }
   .plugin-search { min-width: 0; width: 100%; }
-  .plugins-header h1 { font: var(--type-h1-small); }
   .plugin-tabs { width: 100%; }
   .plugin-tabs .ui-button { flex: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plugin-card,
-  .plugin-skel i,
-  .plugin-developer-form,
-  .plugin-modal,
-  .plugin-modal-backdrop { animation: none !important; }
-  .plugin-card { transition: none !important; }
-  .plugin-card:hover { transform: none; }
+  .plugin-skel i, .plugin-developer-form { animation: none !important; }
   .plugin-cover img { transition: none !important; }
 }
 
@@ -516,13 +429,15 @@
 .plugin-kindbar .ui-choice-list { margin-inline-end: var(--s-2); }
 .plugin-kindbar .plugin-market-sort { min-width: 0; }
 .plugin-kindbar .plugin-market-sort .ui-select { font: var(--type-compact); }
-.atlas-install-dialog { overflow: hidden; }
+.atlas-install-dialog { overflow: hidden; height: min(624px, calc(100dvh - 2 * var(--s-5) - var(--shell-top))); }
+.atlas-install-dialog .atlas-modal-heading { background: var(--bg-2); }
+.plugin-dialog-error { position: sticky; inset-block-start: 0; z-index: 1; }
 .atlas-install-dialog .atlas-modal-surface {
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-  max-block-size: inherit; overflow: hidden;
+  height: 100%; max-block-size: inherit; overflow: hidden;
 }
 .plugin-install-body {
-  display: grid; gap: var(--s-4); min-width: 0; min-height: 0;
+  display: grid; align-content: start; gap: var(--s-4); min-width: 0; min-height: 0;
   overflow: auto; overscroll-behavior: contain; padding: var(--s-5);
 }
 .plugin-install-identity { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
@@ -565,3 +480,28 @@
   .plugin-install-footer { padding-block-end: max(var(--s-3), env(safe-area-inset-bottom)); }
   .plugin-install-body { gap: var(--s-3); }
 }
+
+.plugin-import { position: relative; min-width: var(--target); min-height: var(--target); }
+.plugin-import input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.plugin-import:has(input:focus-visible) {
+  outline: var(--focus-size) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.plugin-import:has(input:disabled) { opacity: .55; }
+.plugin-import:has(input:disabled) input { cursor: not-allowed; }
+.plugins-page :is(.plugin-switch, .plugin-check, .text-button, .plugin-field > input) {
+  min-height: var(--target);
+}
+.plugins-page .text-button { min-width: var(--target); }
+.plugin-description { color: var(--fg-1); font: var(--type-compact); overflow-wrap: anywhere; }
+.plugin-title strong { font: var(--type-h3); }
+.plugin-source, .plugin-market-counts, .plugin-muted { color: var(--fg-2); }
+[data-motion="off"] .plugin-skel i,
+[data-motion="off"] .plugin-developer-form { animation: none; }

@@ -1,11 +1,25 @@
 .plugin-page { min-width: 0; }
 .plugin-page-frame { min-width: 0; overflow: clip; }
+.plugin-page-status { margin: 0; color: var(--fg-1); font: var(--type-body); }
 .plugin-page-pending {
-  margin: 0;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-3);
   padding: var(--s-3) 0;
-  color: var(--fg-1);
-  font: var(--type-body);
 }
+.plugin-page-pending ol {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding-inline-start: var(--s-5);
+  color: var(--fg-2);
+  font: var(--type-compact);
+}
+.plugin-page-pending [aria-current="step"] { color: var(--fg-0); font-weight: 650; }
+.plugin-page-pending [data-complete]::marker { color: var(--ok); }
+.plugin-page [data-testid="plugin-page-content"] { min-width: 0; }
 .plugin-page-placeholder {
   min-block-size: calc(var(--s-8) * 4);
   padding: var(--s-4);

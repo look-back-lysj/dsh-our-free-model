@@ -10,7 +10,6 @@ import { t as translate, numLocale, providerText } from '../packages/standalone/
 const require = createRequire(new URL('../packages/standalone/package.json', import.meta.url))
 const { transformSync } = require('esbuild')
 const source = fs.readFileSync(new URL('../packages/standalone/frontend/models.tsx', import.meta.url), 'utf8')
-const body = source.slice(source.indexOf('const availabilityNames')).replace('export function Models', 'function Models')
 let cursor = 0
 const cells = []
 const react = {
@@ -26,6 +25,7 @@ const react = {
   },
   useRef(value) { const index = cursor++; return cells[index] ??= { current: value } },
   useEffect() {},
+  useLayoutEffect() {},
   useMemo(callback) { return callback() },
   useCallback(callback) { return callback },
 }
@@ -69,40 +69,57 @@ const host = {
   async refresh() {},
   error(error) { throw error },
 }
+const ui = {
+  Badge: component('badge'), Button, Input: component('input'), PageHeader: component('header'),
+  PageState: component('section'), Select: component('select'), InlineNotice: component('div'),
+}
+const imports = {
+  react,
+  '@tanstack/react-virtual': {
+    defaultRangeExtractor: () => [],
+    useVirtualizer: ({ count, estimateSize }) => ({
+      getTotalSize: () => count * estimateSize(),
+      getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * estimateSize() })),
+      measure() {},
+    }),
+  },
+  'lucide-react': Object.fromEntries(['ArrowLeft', 'Check', 'ChevronRight', 'CircleCheck', 'Copy', 'Eye', 'EyeOff',
+    'LoaderCircle', 'Play', 'RefreshCw', 'Search', 'SlidersHorizontal', 'Square', 'X'].map(name => [name, name])),
+  'ofm-provider-list': { providers: [] },
+  './components/ui': ui,
+  './components/dialog': { Dialog: component('dialog') },
+  './i18n.mjs': { t: translate, getLocale: () => 'en', numLocale, providerText },
+  './models-data.mjs': { filterModels },
+  './visibility-data.mjs': { visibilityCopy },
+  './models.css': {},
+}
+const module = { exports: {} }
 const context = {
-  ...react,
   h: react.createElement,
   Fragment: react.Fragment,
-  providers: [],
-  filterModels,
-  visibilityCopy,
-  t: translate,
-  numLocale,
-  providerText,
   document: { documentElement: { lang: 'en' } },
-  window: { confirm: () => true },
-  defaultRangeExtractor: () => [],
-  useVirtualizer: ({ count }) => ({
-    getTotalSize: () => count * 112,
-    getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, key: index, start: index * 112 })),
-    measureElement() {},
-  }),
-  Badge: component('badge'),
-  Button,
-  Input: component('input'),
-  Boxes: 'boxes', Check: 'check', CircleAlert: 'alert', CircleCheck: 'check-circle', Copy: 'copy',
-  Eye: 'eye', EyeOff: 'eye-off', LoaderCircle: 'loader', Play: 'play', RefreshCw: 'refresh',
-  Search: 'search', SlidersHorizontal: 'sliders', Square: 'square', X: 'close',
+  window: { innerWidth: 1440, confirm: () => true },
+  module,
+  exports: module.exports,
+  require(id) {
+    assert.ok(Object.hasOwn(imports, id), '模型可见性测试夹具缺少依赖 ' + id)
+    return imports[id]
+  },
 }
 vm.createContext(context)
-vm.runInContext(transformSync(body + '\nglobalThis.Page = Models', {
-  loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment',
+vm.runInContext(transformSync(source, {
+  loader: 'tsx', jsxFactory: 'h', jsxFragment: 'Fragment', format: 'cjs',
 }).code, context)
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes)
   : tree && typeof tree === 'object' ? [tree, ...nodes(tree.children)] : []
-const render = () => { cursor = 0; return context.Page({ summary, host, active: true }) }
+const render = () => { cursor = 0; return module.exports.Models({ summary, host, active: true }) }
 const byTitle = (tree, title) => nodes(tree).find(node => node.props.title === title && typeof node.props.onClick === 'function')
 const byAria = (tree, label) => nodes(tree).find(node => node.props['aria-label'] === label && typeof node.props.onClick === 'function')
+const open = (tree, id) => {
+  const row = nodes(tree).find(node => node.props['data-model-id'] === id)
+  nodes(row).find(node => node.props.className === 'model-entry').props.onClick()
+  return render()
+}
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 let tree = render()
@@ -142,7 +159,7 @@ assert.deepEqual(writes.pop(), {
 }, 'only-lane keeps combo independent from its member lane')
 
 tree = render()
-byAria(tree, `${visibilityCopy('en').show}：account`).props.onClick()
+byAria(open(tree, 'account'), `${visibilityCopy('en').show}：account`).props.onClick()
 await settle()
 assert.deepEqual(writes.pop(), {
   visibilityPolicy: { mode: 'allowlist', hiddenLanes: ['kilo'], visibleIds: ['combo:kilo', 'account'] },
@@ -152,7 +169,7 @@ summary.settings.visibilityPolicy = { mode: 'allowlist', hiddenLanes: [], visibl
 summary.settings.hiddenModelIds = ['free']
 recalculate(summary.settings)
 tree = render()
-assert.equal(byTitle(tree, visibilityCopy('en').selectedBlocked).props.title, visibilityCopy('en').selectedBlocked,
+assert.equal(byTitle(open(tree, 'free'), visibilityCopy('en').selectedBlocked).props.title, visibilityCopy('en').selectedBlocked,
   'a selected exact-id row remains visibly blocked by the stronger hidden rule')
 
 summary.settings.hideFreeModels = true
@@ -176,8 +193,7 @@ summary.catalog = [{ id: 'extra:selected', name: 'Extra selected', channel: 'com
 recalculate(summary.settings)
 tree = render()
 const writesBeforePerModelOversize = writes.length
-const extraSelected = nodes(tree).find(node => node.props['data-model-id'] === 'extra:selected')
-const extraSelectedCard = render(extraSelected.type, extraSelected.props)
+const extraSelectedCard = open(tree, 'extra:selected')
 byAria(extraSelectedCard, translate.format('mdl.visibilityTitle', { action: visibilityCopy('en').show, id: 'extra:selected' })).props.onClick()
 await settle()
 assert.equal(writes.length, writesBeforePerModelOversize, 'a per-model allowlist edit is rejected instead of silently truncated')

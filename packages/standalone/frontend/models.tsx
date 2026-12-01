@@ -1,21 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { defaultRangeExtractor, elementScroll, observeElementRect, useVirtualizer, type Range, type Virtualizer } from '@tanstack/react-virtual'
-import { Boxes, Check, CircleAlert, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, CircleCheck, Copy, Eye, EyeOff, LoaderCircle, Play, RefreshCw, Search, SlidersHorizontal, Square, X } from 'lucide-react'
 import { providers } from 'ofm-provider-list'
-import { Badge, Button, Input } from './components/ui'
-import { t, numLocale, providerText } from './i18n.mjs'
+import { Badge, Button, InlineNotice, Input, PageHeader, PageState, Select } from './components/ui'
+import { Dialog } from './components/dialog'
+import { getLocale, t, numLocale, providerText } from './i18n.mjs'
 import { filterModels } from './models-data.mjs'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import './models.css'
 
-const availabilityNames: Record<string, string> = {
-  available: t('mdl.status.available'), listed: t('mdl.status.listed'), unknown: t('mdl.status.unknown'),
-  unavailable: t('mdl.status.unavailable'), throttled: t('mdl.status.throttled'), 'region-blocked': t('mdl.status.region-blocked'),
-}
-const sourceNames: Record<string, string> = { anonymous: t('mdl.channel.anonymous'), kilo: t('mdl.channel.kilo'), eac: t('mdl.channel.eac') }
+const availabilityStates = ['available', 'listed', 'unknown', 'unavailable', 'throttled', 'region-blocked']
+const sourceLabels: Record<string, string> = { anonymous: 'mdl.channel.anonymous', kilo: 'mdl.channel.kilo', eac: 'mdl.channel.eac' }
 const channelName = (id: string) => {
-  if (sourceNames[id]) return sourceNames[id]
+  if (Object.hasOwn(sourceLabels, id)) return t(sourceLabels[id])
   const provider = providers.find(row => row.id === id)
   return provider ? providerText(provider, 'name') : id
 }
@@ -25,16 +23,28 @@ const capacity = (value?: number) => value && Number.isFinite(value) && value > 
 const VISIBILITY_LANES: VisibilityLane[] = ['free', 'kilo', 'eac', 'aggregate', 'subscription', 'combo', 'account', 'extension']
 const emptyPolicy: VisibilityPolicy = { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
 const initialFilters = { search: '', channel: 'all', capability: 'all', availability: 'all', access: 'all' }
-// 行高固定（含边框）；首次渲染直接使用 CSS 滚动区的高度上限，无须同步测量。
-const MODEL_ROW_HEIGHT = 112
-const estimateRow = () => MODEL_ROW_HEIGHT
+type ModelLayout = 'desktop' | 'tablet' | 'compact'
+const modelLayout = (): ModelLayout => window.innerWidth >= 1200 ? 'desktop' : window.innerWidth >= 720 ? 'tablet' : 'compact'
+const MODEL_ROW_HEIGHT = 68
+const MODEL_CARD_HEIGHT = 92
+
+function modelStatus(model: Model) {
+  const state = model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
+  const manual = model.availabilitySource === 'manual'
+  const failed = manual && state === 'unknown'
+  const label = failed ? t('mdl.status.manualFailed') : manual && state === 'available'
+    ? t('mdl.status.manualOk') : availabilityStates.includes(state) ? t('mdl.status.' + state) : t('mdl.status.unknownState')
+  const tone = state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'
+  return { label, tone, detail: manual && state !== 'available' ? model.detail : undefined } as const
+}
+
 const observeModelViewport: typeof observeElementRect<HTMLDivElement> = (instance, update) => {
   const element = instance.scrollElement
   if (!element) return
   if (typeof ResizeObserver !== 'function') return observeElementRect(instance, update)
   const observer = new ResizeObserver(([entry]) => {
     const box = entry?.borderBoxSize[0]
-    if (box) update({ width: Math.round(box.inlineSize), height: Math.round(box.blockSize) })
+    if (box?.inlineSize && box.blockSize) update({ width: Math.round(box.inlineSize), height: Math.round(box.blockSize) })
   })
   observer.observe(element, { box: 'border-box' })
   return () => observer.disconnect()
@@ -49,6 +59,16 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   const [test, setTest] = useState<TestState>()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [failureStatus, setFailureStatus] = useState<number>()
+  const [layout, setLayout] = useState(modelLayout)
+  const [selection, setSelection] = useState<string | null>()
+  const detailHeading = useRef<HTMLHeadingElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const detailTestButton = useRef<HTMLButtonElement>(null)
+  const origin = useRef<{ id: string; layout: ModelLayout; listTop: number; pageTop: number } | null>(null)
+  const returning = useRef(false)
+  const previousDetail = useRef<{ id?: string; layout: ModelLayout } | null>(null)
+  const lastCatalogOperation = useRef<'refresh' | 'probe' | undefined>(undefined)
   const [copied, setCopied] = useState<string>()
   const [focusedId, setFocusedId] = useState<string>()
   const [visibilitySaving, setVisibilitySaving] = useState(false)
@@ -71,7 +91,12 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   const visibleCount = summary.catalog.filter(model => model.routable).length
   const channels = useMemo(() => [...new Set(['anonymous', 'kilo', 'eac', ...summary.catalog.map(model => model.channel), filters.channel])]
     .filter(id => id !== 'all'), [summary.catalog, filters.channel])
-  const focusedIndex = focusedId ? models.findIndex(model => model.id === focusedId) : -1
+  const selected = typeof selection === 'string' ? models.find(model => model.id === selection)
+    : selection === undefined && layout === 'desktop' ? models[0] : undefined
+  const compactDetail = layout === 'compact' && !!selected
+  const rowHeight = layout === 'compact' ? MODEL_CARD_HEIGHT : MODEL_ROW_HEIGHT
+  const focusedModel = origin.current?.id ?? focusedId
+  const focusedIndex = focusedModel ? models.findIndex(model => model.id === focusedModel) : -1
   const rangeExtractor = useCallback((range: Range) => {
     const visible = defaultRangeExtractor(range)
     return focusedIndex >= 0 ? [...new Set([...visible, focusedIndex])].sort((a, b) => a - b) : visible
@@ -87,8 +112,8 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   }, [])
   const virtual = useVirtualizer({
     count: models.length, getScrollElement: () => scrollRef.current,
-    estimateSize: estimateRow, overscan: 2, enabled: active,
-    initialRect: { width: 0, height: Math.min(models.length * MODEL_ROW_HEIGHT, 560, window.innerHeight * .7) },
+    estimateSize: () => rowHeight, overscan: 2, enabled: active,
+    initialRect: { width: 0, height: Math.min(models.length * rowHeight, 560, window.innerHeight * .66) },
     observeElementRect: observeModelViewport, scrollToFn: scrollToOffset,
     getItemKey: index => models[index].id, rangeExtractor,
   })
@@ -97,9 +122,69 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     setFilters(previous => ({ ...previous, ...patch }))
     setFocusedId(undefined)
+    setSelection(undefined)
+    origin.current = null
   }
+
+  useLayoutEffect(() => {
+    const sync = () => setLayout(modelLayout())
+    window.addEventListener('resize', sync)
+    return () => window.removeEventListener('resize', sync)
+  }, [])
+
+  useLayoutEffect(() => { if (active) virtual.measure() }, [active, rowHeight, virtual])
+
+  const sourceButton = () => {
+    const id = origin.current?.id
+    return (id ? scrollRef.current?.querySelector<HTMLButtonElement>(`[data-model-id="${CSS.escape(id)}"] .model-entry`) : null) ?? searchRef.current
+  }
+  const openModel = (model: Model) => {
+    origin.current = { id: model.id, layout, listTop: scrollRef.current?.scrollTop ?? 0, pageTop: window.scrollY }
+    setSelection(model.id)
+    if (selected?.id === model.id && layout === 'desktop') detailHeading.current?.focus()
+  }
+  const closeDetail = () => {
+    returning.current = true
+    setSelection(null)
+  }
+
+  useLayoutEffect(() => {
+    if (!active) {
+      previousDetail.current = null
+      return
+    }
+    if (returning.current || (typeof selection === 'string' && !selected)) {
+      const source = origin.current
+      if (source?.layout === layout) {
+        if (scrollRef.current) scrollRef.current.scrollTop = source.listTop
+        window.scrollTo({ top: source.pageTop, behavior: 'instant' })
+      }
+      const button = sourceButton()
+      button?.focus({ preventScroll: true })
+      if (button) {
+        const rect = button.getBoundingClientRect()
+        const list = scrollRef.current?.getBoundingClientRect()
+        const top = document.querySelector('.atlas-topbar')?.getBoundingClientRect().bottom ?? 0
+        if (rect.top - 4 < Math.max(top, list && button !== searchRef.current ? list.top : 0)
+          || rect.bottom + 4 > Math.min(window.innerHeight, list && button !== searchRef.current ? list.bottom : window.innerHeight)) {
+          button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        }
+      }
+      origin.current = null
+      returning.current = false
+      if (selection !== null) setSelection(null)
+    } else if (selected && origin.current && layout !== 'tablet'
+      && (previousDetail.current?.id !== selected.id || previousDetail.current.layout !== layout)) {
+      detailHeading.current?.focus()
+    }
+    previousDetail.current = { id: selected?.id, layout }
+  }, [active, layout, selected?.id, selection])
+
   useEffect(() => {
     if (!active) {
+      origin.current = null
+      returning.current = false
+      setSelection(undefined)
       pending.current?.abort()
       pending.current = undefined
       setOperation(undefined)
@@ -136,15 +221,25 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
       if (!isCurrent()) return
       const detail = reason instanceof Error ? reason.name === 'TimeoutError' ? t('mdl.timeoutRetry') : reason.message : t('err.operationFailed')
       if (kind === 'test' && model) setTest({ model, state: 'error', error: detail })
-      else setError(detail)
+      else {
+        if (reason instanceof Error && 'status' in reason && typeof reason.status === 'number') setFailureStatus(reason.status)
+        setError(detail)
+      }
     } finally {
       if (isCurrent()) { pending.current = undefined; setOperation(undefined) }
     }
   }
 
+  const runCatalog = (kind: 'refresh' | 'probe') => {
+    lastCatalogOperation.current = kind
+    setFailureStatus(undefined)
+    void run(kind)
+  }
+
   const cancel = () => {
     pending.current?.abort()
     pending.current = undefined
+    detailTestButton.current?.focus({ preventScroll: true })
     setOperation(undefined)
     setTest(previous => previous ? { ...previous, state: 'cancelled' } : previous)
   }
@@ -161,7 +256,8 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   const saveVisibility = async (patch: Partial<ServiceSettings>) => {
     if (visibilityPending.current || !activeRef.current) return
     visibilityPending.current = true
-    setVisibilitySaving(true); setError(''); setMessage('')
+    lastCatalogOperation.current = undefined
+    setVisibilitySaving(true); setFailureStatus(undefined); setError(''); setMessage('')
     try {
       await host.saveSettings(patch)
       if (activeRef.current) setMessage(visibility.saved)
@@ -272,53 +368,201 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   if (!active && !preparing) return null
   const filtered = Object.entries(filters).some(([key, value]) => value !== initialFilters[key as keyof typeof initialFilters])
   const routable = summary.catalog.filter(model => model.routable).length
+  const english = getLocale() === 'en'
+  const catalogRecord = english ? 'Catalog record' : '目录记录'
+  const backToList = english ? 'Back to models' : '返回模型清单'
+  const testResult = test && <section className={`model-test-result model-test-${test.state}`} aria-label={t('mdl.testAria')} aria-live="polite">
+      <div className="model-test-heading"><div><strong>
+        {test.state === 'pending' ? t('mdl.testPending') : test.state === 'success' ? t('mdl.testSuccess') : test.state === 'cancelled' ? t('mdl.testCancelled') : t('mdl.testFailed')}
+      </strong><span>{test.model.name}{test.result && ` · ${number(test.result.latencyMs)} ms`}</span></div>
+        {test.state === 'pending' ? <Button variant="outline" onClick={cancel}><Square size={14} />{t('mdl.testCancel')}</Button>
+          : <Button variant="ghost" aria-label={t('mdl.closeTest')} title={t('mdl.closeTest')} onClick={() => { setTest(undefined); (detailTestButton.current ?? searchRef.current)?.focus() }}><X size={15} /></Button>}
+      </div>
+      {test.state === 'success' && <><pre>{test.result?.text}</pre>{test.result?.persisted === false && <p role="status">{t('mdl.testNotPersisted')}</p>}</>}
+      {test.state === 'error' && <p>{test.error}</p>}
+    </section>
+  const renderStatus = (model: Model) => {
+    const { label, tone, detail } = modelStatus(model)
+    return <span className="model-state">
+      <Badge tone={tone}>{label}</Badge>
+      {detail && <small className="model-row-diagnostic" title={detail}>{detail}</small>}
+    </span>
+  }
+  const renderDetail = (model: Model) => {
+    const { detail, label, tone } = modelStatus(model)
+    const SectionTitle = layout === 'compact' ? 'h2' : 'h3'
+    const hiddenForDisplay = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
+    const selectedBlocked = knownPolicy.mode === 'allowlist' && model.hiddenByUser === true
+      && (model.visibleIds?.some(id => knownPolicy.visibleIds.includes(id)) || knownPolicy.visibleIds.includes(model.id))
+    const visibilityReason = selectedBlocked ? visibility.selectedBlocked : model.hiddenByGroup ? visibility.groupHidden
+      : model.hiddenByLane ? visibility.laneHidden : model.hiddenByAllowlist ? visibility.allowlistHidden
+        : model.hiddenByUser ? visibility.hidden : ''
+    const disabledReason = !summary.settings.enabled ? t('mdl.pausedReason')
+      : !model.routable && !hiddenForDisplay ? t('mdl.notPublicReason') : operation ? t('mdl.waitReason') : ''
+    const hidden = knownPolicy.mode === 'allowlist' ? model.hiddenByAllowlist : model.hiddenByUser
+    const detailCapacity = (value?: number) => value && Number.isFinite(value) && value > 0 ? `${number(value)} Token` : t('mdl.unknown')
+    return <div className="model-detail-body">
+      <div className="model-detail-id">
+        <div><span>{t('mdl.colModel')}</span><code>{model.id}</code></div>
+        <Button variant="outline" size="icon" title={t.format('mdl.copyIdTitle', { id: model.id })}
+          aria-label={t.format('mdl.copyIdAria', { id: model.id })} onClick={() => copyModelId(model)}>
+          {copied === model.id ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </Button>
+      </div>
+      <section aria-label={t('mdl.colLimits')}>
+        <SectionTitle>{t('mdl.colLimits')}</SectionTitle>
+        <dl><div><dt>{t('mdl.context')}</dt><dd>{detailCapacity(model.contextWindow)}</dd></div>
+          <div><dt>{t('mdl.output')}</dt><dd>{detailCapacity(model.maxOutput)}</dd></div></dl>
+      </section>
+      <section aria-label={catalogRecord}>
+        <SectionTitle>{catalogRecord}</SectionTitle>
+        <dl>
+          <div><dt>{t('mdl.filterChannel')}</dt><dd>{channelName(model.channel)}</dd></div>
+          <div><dt>{t('mdl.colCapability')}</dt><dd>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}{model.reasoning && ` · ${t('mdl.badgeThinking')}`}</dd></div>
+          <div><dt>{t('mdl.colState')}</dt><dd><Badge tone={tone}>{label}</Badge></dd></div>
+          <div><dt>{t('mdl.filterAccess')}</dt><dd>{model.routable ? t('mdl.accessRoutable') : visibilityReason || t('mdl.accessHidden')}</dd></div>
+          {model.ttftMs != null && <div><dt>TTFT</dt><dd>{number(model.ttftMs)} ms</dd></div>}
+        </dl>
+      </section>
+      {detail && <InlineNotice tone="warning">{detail}</InlineNotice>}
+      <div className="model-detail-actions">
+        <Button ref={detailTestButton} variant="outline" aria-disabled={!!disabledReason} title={disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
+          aria-label={t.format('mdl.testModelAria', { id: model.id })}
+          onClick={() => {
+            lastCatalogOperation.current = undefined
+            setFailureStatus(undefined)
+            void run('test', model)
+          }}>
+          {operation === 'test' && test?.model.id === model.id ? <LoaderCircle className="spinning" aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {t('mdl.testButton')}
+        </Button>
+        {model.visibilityLane !== undefined && <Button variant="ghost"
+          disabled={visibilitySaving || (knownPolicy.mode === 'blocklist' && (model.hiddenByGroup === true || model.hiddenByLane === true))}
+          title={visibilityReason || (knownPolicy.mode === 'allowlist' ? visibility.allowlist : visibility.blocklist)}
+          aria-label={t.format('mdl.visibilityTitle', { action: hidden ? visibility.show : visibility.hide, id: model.id })}
+          onClick={() => toggleModel(model)}>
+          {hidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}{hidden ? visibility.show : visibility.hide}
+        </Button>}
+      </div>
+      {test?.model.id === model.id && testResult}
+    </div>
+  }
   return <div className="model-browser" data-testid="models-ready">
-    <header className="dashboard-heading" hidden={preparing}>
-      <div><div className="heading-eyebrow">{t('atlas.catalog')}</div><h1>{t('mdl.heading')}</h1>
-        <p>{t.format('mdl.countLine', { total: number(summary.catalog.length), routable: number(routable) })}</p></div>
-      <div className="actions">
-        <Button variant="outline" disabled={!!operation} onClick={() => { void run('refresh') }}>
-          <RefreshCw size={15} className={operation === 'refresh' ? 'spinning' : ''} />{operation === 'refresh' ? t('mdl.refreshing') : t('mdl.refresh')}
-        </Button>
-        <Button disabled={!!operation || !summary.settings.enabled} title={t('mdl.probeTitle')}
-          onClick={() => { void run('probe') }}>
-          {operation === 'probe' ? <LoaderCircle size={15} className="spinning" /> : <CircleCheck size={15} />}
-          {operation === 'probe' ? t('mdl.probing') : t('mdl.probe')}
-        </Button>
+    <div className="model-list-view" hidden={compactDetail}>
+      {!preparing && <PageHeader title={t('mdl.heading')}
+        description={t.format('mdl.countLine', { total: number(summary.catalog.length), routable: number(routable) })}
+        actions={<>
+          <Button variant="outline" busy={operation === 'refresh'} disabled={!!operation && operation !== 'refresh'} onClick={() => runCatalog('refresh')}>
+            <RefreshCw aria-hidden="true" />{operation === 'refresh' ? t('mdl.refreshing') : t('mdl.refresh')}
+          </Button>
+          <Button busy={operation === 'probe'} disabled={!!operation && operation !== 'probe' || !summary.settings.enabled}
+            title={t('mdl.probeTitle')} onClick={() => runCatalog('probe')}>
+            <CircleCheck aria-hidden="true" />{operation === 'probe' ? t('mdl.probing') : t('mdl.probe')}
+          </Button>
+        </>} />}
+      <div className="model-summary">
+        <span><span className={`status-dot ${summary.settings.enabled ? '' : 'paused'}`} aria-hidden="true" />{summary.settings.enabled ? t('mdl.enabled') : t('mdl.paused')}</span>
+        <span>{t.format('mdl.syncedAt', { at: summary.catalogSyncedAt ? new Date(summary.catalogSyncedAt).toLocaleString(numLocale(), { hour12: false }) : t('mdl.neverSynced') })}</span>
       </div>
-    </header>
-    <div className="model-summary">
-      <span><span className={`status-dot ${summary.settings.enabled ? '' : 'paused'}`} />{summary.settings.enabled ? t('mdl.enabled') : t('mdl.paused')}</span>
-      <span>{t.format('mdl.syncedAt', { at: summary.catalogSyncedAt ? new Date(summary.catalogSyncedAt).toLocaleString(numLocale(), { hour12: false }) : t('mdl.neverSynced') })}</span>
-      <span>{t('mdl.probeNote')}</span>
-    </div>
-    {error && <div className="channel-error" role="alert"><CircleAlert size={16} /><span>{error}</span>
-      <Button variant="ghost" aria-label={t('mdl.closeError')} title={t('mdl.closeError')} onClick={() => setError('')}><X size={15} /></Button></div>}
-    {message && <p className="model-feedback" role="status"><Check size={15} />{message}</p>}
-    <div className="model-filters">
-      <div className="model-search"><Search size={16} /><Input type="search" aria-label={t('mdl.searchLabel')} placeholder={t('mdl.searchPlaceholder')}
-        value={filters.search} onChange={event => changeFilters({ search: event.target.value })} /></div>
-      <select aria-label={t('mdl.filterChannel')} value={filters.channel} onChange={event => changeFilters({ channel: event.target.value })}>
-        <option value="all">{t('mdl.allChannels')}</option>{channels.map(id => <option value={id} key={id}>{channelName(id)}</option>)}
-      </select>
-      <select aria-label={t('mdl.filterCapability')} value={filters.capability} onChange={event => changeFilters({ capability: event.target.value })}>
-        <option value="all">{t('mdl.allCapabilities')}</option><option value="text">{t('mdl.capabilityText')}</option><option value="vision">{t('mdl.capabilityVision')}</option><option value="reasoning">{t('mdl.capabilityReasoning')}</option>
-      </select>
-      <select aria-label={t('mdl.filterAvailability')} value={filters.availability} onChange={event => changeFilters({ availability: event.target.value })}>
-        <option value="all">{t('mdl.allAvailability')}</option>{Object.entries(availabilityNames).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-      </select>
-    </div>
-    <div className="model-list-toolbar">
-      <div className="channel-filters" role="group" aria-label={t('mdl.filterAccess')}>
-        {([['all', t('mdl.allModels')], ['routable', t('mdl.accessRoutable')], ['hidden', t('mdl.accessHidden')]] as const).map(([id, name]) =>
-          <button key={id} aria-pressed={filters.access === id} onClick={() => changeFilters({ access: id })}>{name}</button>)}
+      <div className="model-filters">
+        <div className="model-search"><Search aria-hidden="true" /><Input ref={searchRef} type="search" aria-label={t('mdl.searchLabel')} placeholder={t('mdl.searchPlaceholder')}
+          value={filters.search} onChange={event => changeFilters({ search: event.target.value })} /></div>
+        <Select className="model-source-filter" aria-label={t('mdl.filterChannel')} value={filters.channel} onChange={event => changeFilters({ channel: event.target.value })}>
+          <option value="all"><span>{t('mdl.allChannels')}</span></option>
+          {channels.map(id => <option value={id} key={id}><span>{channelName(id)}</span></option>)}
+        </Select>
+        <Select aria-label={t('mdl.filterCapability')} value={filters.capability} onChange={event => changeFilters({ capability: event.target.value })}>
+          <option value="all">{t('mdl.allCapabilities')}</option><option value="text">{t('mdl.capabilityText')}</option><option value="vision">{t('mdl.capabilityVision')}</option><option value="reasoning">{t('mdl.capabilityReasoning')}</option>
+        </Select>
+        <Select aria-label={t('mdl.filterAvailability')} value={filters.availability} onChange={event => changeFilters({ availability: event.target.value })}>
+          <option value="all">{t('mdl.allAvailability')}</option>{availabilityStates.map(id => <option value={id} key={id}>{t('mdl.status.' + id)}</option>)}
+        </Select>
       </div>
-      <span role="status" data-testid="model-result-count">{t.format('mdl.resultCount', { shown: number(models.length), total: number(summary.catalog.length) })}</span>
-      {filtered && <Button variant="ghost" onClick={() => changeFilters(initialFilters)}><X size={14} />{t('mdl.clearFilters')}</Button>}
-    </div>
-    <section className="visibility-policy" aria-labelledby="visibility-policy-title" data-testid="visibility-policy">
+      <div className="model-list-toolbar">
+        <div className="channel-filters" role="group" aria-label={t('mdl.filterAccess')}>
+          {([['all', t('mdl.allModels')], ['routable', t('mdl.accessRoutable')], ['hidden', t('mdl.accessHidden')]] as const).map(([id, name]) =>
+            <button key={id} aria-pressed={filters.access === id} onClick={() => changeFilters({ access: id })}>{name}</button>)}
+        </div>
+        <span role="status" data-testid="model-result-count">{t.format('mdl.resultCount', { shown: number(models.length), total: number(summary.catalog.length) })}</span>
+      </div>
+      {error && <InlineNotice tone={failureStatus === 403 ? 'warning' : 'error'} role="alert"
+        actions={<>
+          {failureStatus !== 403 && lastCatalogOperation.current && <Button variant="outline" size="sm" onClick={() => {
+            const kind = lastCatalogOperation.current
+            if (kind) runCatalog(kind)
+          }}>{t('action.retry')}</Button>}
+          <Button variant="ghost" size="icon" aria-label={t('mdl.closeError')} onClick={() => { setError(''); searchRef.current?.focus() }}><X aria-hidden="true" /></Button>
+        </>}>
+        {failureStatus === 403 ? <><strong>{t('atlas.permission')}</strong><div>{t('atlas.permissionDetail')}</div></> : error}
+      </InlineNotice>}
+      {message && <p className="model-feedback" role="status"><Check aria-hidden="true" />{message}</p>}
+      {test && test.model.id !== selected?.id && testResult}
+      {models.length ? <div className="model-directory" data-inspecting={layout === 'desktop' && !!selected}>
+        <div className="model-table" role={layout === 'compact' ? 'list' : 'table'} aria-label={t('mdl.listAria')}
+          aria-rowcount={layout === 'compact' ? undefined : models.length + 1} aria-colcount={layout === 'compact' ? undefined : 4}>
+          {layout !== 'compact' && <div className="model-table-header" role="row">
+            <span role="columnheader">{t('mdl.colModel')}</span><span role="columnheader">{t('mdl.filterChannel')}</span>
+            <span role="columnheader">{t('mdl.colLimits')}</span><span role="columnheader">{t('mdl.colState')}</span>
+          </div>}
+          <div ref={scrollRef} className="model-scroll" role={layout === 'compact' ? 'group' : 'rowgroup'} tabIndex={0}
+            aria-label={t('mdl.scrollAria')} onKeyDown={event => {
+              if (event.target === event.currentTarget && (event.key === 'Home' || event.key === 'End')) {
+                event.preventDefault()
+                virtual.scrollToIndex(event.key === 'Home' ? 0 : models.length - 1, { align: event.key === 'Home' ? 'start' : 'end' })
+              }
+            }}>
+            <div className="model-virtual-content" role="presentation" style={{ height: virtual.getTotalSize() }}>
+              {virtual.getVirtualItems().map(item => {
+                const model = models[item.index]
+                const entry = <button type="button" className="model-entry" aria-current={selected?.id === model.id ? 'true' : undefined}
+                  aria-haspopup={layout === 'tablet' ? 'dialog' : undefined} onClick={() => openModel(model)}>
+                  <span className="model-identity"><strong>{model.name}</strong><code>{model.id}</code></span>
+                  {layout === 'compact' && <><ChevronRight aria-hidden="true" />
+                    <span className="model-card-meta"><span>{channelName(model.channel)} · {capacity(model.contextWindow)}</span>{renderStatus(model)}</span>
+                  </>}
+                </button>
+                return <div key={item.key} data-index={item.index} data-model-id={model.id}
+                  data-selected={selected?.id === model.id || undefined}
+                  className="model-table-row" style={{ transform: `translateY(${item.start}px)` }}
+                  role={layout === 'compact' ? 'listitem' : 'row'}
+                  aria-rowindex={layout === 'compact' ? undefined : item.index + 2}
+                  onClick={event => {
+                    if (layout !== 'compact' && !(event.target as Element).closest('.model-entry')) openModel(model)
+                  }}
+                  onFocusCapture={() => setFocusedId(model.id)} onBlurCapture={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
+                  }}>
+                  {layout === 'compact' ? entry : <>
+                    <div role="cell">{entry}</div>
+                    <div role="cell" className="model-source">{channelName(model.channel)}</div>
+                    <div role="cell" className="model-limits">{capacity(model.contextWindow)} / {capacity(model.maxOutput)}</div>
+                    <div role="cell">{renderStatus(model)}</div>
+                  </>}
+                </div>
+              })}
+            </div>
+          </div>
+        </div>
+        {layout === 'desktop' && selected && <aside className="model-inspector" aria-labelledby="model-detail-title"
+          onKeyDown={event => { if (event.key === 'Escape') closeDetail() }}>
+          <header className="model-detail-heading"><h2 ref={detailHeading} id="model-detail-title" tabIndex={-1}>{selected.name}</h2>
+            <Button variant="ghost" size="icon" aria-label={t('action.close')} onClick={closeDetail}><X aria-hidden="true" /></Button>
+          </header>
+          {renderDetail(selected)}
+        </aside>}
+      </div> : <PageState kind={!summary.catalog.length && error ? failureStatus === 403 ? 'permission' : 'error' : 'empty'}
+        heading="h2" layout="inset" announce={false}
+        title={summary.catalog.length ? t('mdl.emptyMatched') : error ? failureStatus === 403 ? t('atlas.permission') : error : t('mdl.emptyCatalog')}
+        detail={summary.catalog.length ? t('mdl.emptyMatchedHint') : error ? undefined : t('mdl.emptyCatalogHint')}
+        actions={filtered ? <Button variant="outline" onClick={() => { changeFilters(initialFilters); searchRef.current?.focus() }}>
+          <SlidersHorizontal aria-hidden="true" />{t('mdl.clearFilters')}
+        </Button> : !error && <Button variant="outline" onClick={() => runCatalog('refresh')} busy={operation === 'refresh'}>
+          <RefreshCw aria-hidden="true" />{t('mdl.refresh')}
+        </Button>} />}
+    <details className="visibility-policy" aria-labelledby="visibility-policy-title" data-testid="visibility-policy">
+      <summary id="visibility-policy-title">{visibility.policyTitle}</summary>
       <div className="visibility-policy-heading">
-        <div><h2 id="visibility-policy-title">{visibility.policyTitle}</h2><p>{visibility.policyHelp}</p></div>
+        <div><p>{visibility.policyHelp}</p></div>
         <div className="visibility-policy-modes" role="group" aria-label={visibility.policyTitle}>
           <button type="button" aria-pressed={knownPolicy.mode === 'blocklist'} disabled={visibilitySaving}
             onClick={() => setPolicyMode('blocklist')}>{visibility.blocklist}</button>
@@ -353,93 +597,19 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
           title={visibility.resetHelp} onClick={resetBroadRules}>{visibility.reset}</Button>
         <small>{visibility.resetHelp}</small>
       </div>
-    </section>
-    {test && <section className={`model-test-result model-test-${test.state}`} aria-label={t('mdl.testAria')} aria-live="polite">
-      <div className="model-test-heading"><div><strong>
-        {test.state === 'pending' ? t('mdl.testPending') : test.state === 'success' ? t('mdl.testSuccess') : test.state === 'cancelled' ? t('mdl.testCancelled') : t('mdl.testFailed')}
-      </strong><span>{test.model.name}{test.result && ` · ${number(test.result.latencyMs)} ms`}</span></div>
-        {test.state === 'pending' ? <Button variant="outline" onClick={cancel}><Square size={14} />{t('mdl.testCancel')}</Button>
-          : <Button variant="ghost" aria-label={t('mdl.closeTest')} title={t('mdl.closeTest')} onClick={() => setTest(undefined)}><X size={15} /></Button>}
-      </div>
-      {test.state === 'success' && <><pre>{test.result?.text}</pre>{test.result?.persisted === false && <p role="status">{t('mdl.testNotPersisted')}</p>}</>}
-      {test.state === 'error' && <p>{test.error}</p>}
+    </details>
+
+      <p className="footnote">{t('mdl.footnote')}</p>
+    </div>
+    {compactDetail && selected && <section className="model-compact-detail" aria-labelledby="model-detail-title"
+      onKeyDown={event => { if (event.key === 'Escape') closeDetail() }}>
+      <Button variant="ghost" onClick={closeDetail}><ArrowLeft aria-hidden="true" />{backToList}</Button>
+      <header className="model-detail-heading"><h1 ref={detailHeading} id="model-detail-title" tabIndex={-1}>{selected.name}</h1></header>
+      {renderDetail(selected)}
     </section>}
-    {models.length ? <div className="model-table" role="table" aria-label={t('mdl.listAria')} aria-rowcount={models.length + 1} aria-colcount={5}>
-      <div className="model-table-header" role="row"><span role="columnheader">{t('mdl.colModel')}</span><span role="columnheader">{t('mdl.colCapability')}</span>
-        <span role="columnheader">{t('mdl.colLimits')}</span><span role="columnheader">{t('mdl.colState')}</span><span role="columnheader">{t('mdl.colActions')}</span></div>
-      <div className="model-table-body">
-      <div ref={scrollRef} className="model-scroll" role="rowgroup" tabIndex={0} aria-label={t('mdl.scrollAria')} onKeyDown={event => {
-        if (event.target !== event.currentTarget) return
-        if (event.key === 'Home' || event.key === 'End') {
-          event.preventDefault()
-          virtual.scrollToIndex(event.key === 'Home' ? 0 : models.length - 1, { align: event.key === 'Home' ? 'start' : 'end' })
-        }
-      }}>
-        <div className="model-virtual-content" style={{ height: virtual.getTotalSize() }}>
-          {virtual.getVirtualItems().map(item => {
-            const model = models[item.index]
-            const state = model.availabilitySource === 'listing' ? 'listed' : model.availability ?? 'unknown'
-            const manual = model.availabilitySource === 'manual'
-            const failed = manual && state === 'unknown'
-            const availabilityName = failed ? t('mdl.status.manualFailed') : manual && state === 'available' ? t('mdl.status.manualOk') : availabilityNames[state] ?? t('mdl.status.unknownState')
-            const hiddenForDisplay = model.hiddenByUser || model.hiddenByGroup || model.hiddenByLane || model.hiddenByAllowlist
-            const selectedBlocked = knownPolicy.mode === 'allowlist' && model.hiddenByUser === true
-              && (model.visibleIds?.some(id => knownPolicy.visibleIds.includes(id)) || knownPolicy.visibleIds.includes(model.id))
-            const visibilityReason = selectedBlocked ? visibility.selectedBlocked
-              : model.hiddenByGroup ? visibility.groupHidden
-                : model.hiddenByLane ? visibility.laneHidden
-                  : model.hiddenByAllowlist ? visibility.allowlistHidden
-                    : model.hiddenByUser ? visibility.hidden : ''
-            const disabledReason = !summary.settings.enabled ? t('mdl.pausedReason') : !model.routable && !hiddenForDisplay ? t('mdl.notPublicReason') : operation ? t('mdl.waitReason') : ''
-            return <div role="row" aria-rowindex={item.index + 2} key={item.key} data-index={item.index} data-model-id={model.id}
-              className="model-table-row" style={{ transform: `translateY(${item.start}px)` }}
-              onFocusCapture={() => setFocusedId(model.id)} onBlurCapture={event => {
-                if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(undefined)
-              }}>
-              <div role="cell" className="model-identity"><strong>{model.name}</strong><code>{model.id}</code></div>
-              <div role="cell" className="model-source"><span>{channelName(model.channel)}</span><div className="model-capabilities">
-                <Badge>{model.vision ? t('mdl.badgeVision') : t('mdl.badgeText')}</Badge>{model.reasoning && <Badge tone="blue">{t('mdl.badgeThinking')}</Badge>}</div></div>
-              <div role="cell" className="model-limits"><span title={model.contextWindow ? `${model.contextWindow} Token` : undefined}>{capacity(model.contextWindow)} <small>{t('mdl.context')}</small></span>
-                <span title={model.maxOutput ? `${model.maxOutput} Token` : undefined}>{capacity(model.maxOutput)} <small>{t('mdl.output')}</small></span></div>
-              <div role="cell" className="model-state"><Badge tone={state === 'available' ? 'success' : failed || ['unavailable', 'throttled', 'region-blocked'].includes(state) ? 'warning' : 'neutral'}>
-                {availabilityName}</Badge>
-                {manual && state !== 'available' && model.detail && <small title={model.detail}
-                  style={{ maxWidth: '100%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.detail}</small>}
-                {!model.routable && <small>{visibilityReason || t('mdl.accessHidden')}</small>}
-                {model.ttftMs != null && <small>{t.format('mdl.ttft', { ms: number(model.ttftMs) })}</small>}</div>
-              <div role="cell" className="model-row-actions">
-                {model.visibilityLane !== undefined && <Button variant="ghost"
-                  disabled={visibilitySaving || (knownPolicy.mode === 'blocklist' && (model.hiddenByGroup === true || model.hiddenByLane === true))}
-                  title={visibilityReason || (knownPolicy.mode === 'allowlist' ? visibility.allowlist : visibility.blocklist)}
-                  aria-label={t.format('mdl.visibilityTitle', {
-                    action: knownPolicy.mode === 'allowlist'
-                      ? (model.hiddenByAllowlist ? visibility.show : visibility.hide)
-                      : (model.hiddenByUser ? visibility.show : visibility.hide),
-                    id: model.id,
-                  })}
-                  onClick={() => toggleModel(model)}>
-                  {(knownPolicy.mode === 'allowlist' ? model.hiddenByAllowlist : model.hiddenByUser)
-                    ? <Eye size={16} /> : <EyeOff size={16} />}
-                </Button>}
-                <Button variant="ghost" title={t.format('mdl.copyIdTitle', { id: model.id })} aria-label={t.format('mdl.copyIdAria', { id: model.id })} onClick={() => copyModelId(model)}
-                  className={copied === model.id ? 'md-copy-done' : ''}>
-                  {copied === model.id ? <Check size={16} /> : <Copy size={16} />}
-                </Button>
-                <Button variant="outline" disabled={!!disabledReason} title={disabledReason || t.format('mdl.testModelTitle', { name: model.name })}
-                  aria-label={t.format('mdl.testModelAria', { id: model.id })} onClick={() => { void run('test', model) }}
-                  className={operation === 'test' && test?.model.id === model.id ? 'md-testing' : ''}>
-                  {operation === 'test' && test?.model.id === model.id ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}{t('mdl.testButton')}
-                </Button>
-              </div>
-            </div>
-          })}
-        </div>
-      </div>
-      </div>
-    </div> : <div className="model-empty"><Boxes size={28} /><h2>{summary.catalog.length ? t('mdl.emptyMatched') : t('mdl.emptyCatalog')}</h2>
-      <p>{summary.catalog.length ? t('mdl.emptyMatchedHint') : t('mdl.emptyCatalogHint')}</p>
-      {filtered && <Button variant="outline" onClick={() => changeFilters(initialFilters)}><SlidersHorizontal size={15} />{t('mdl.clearFilters')}</Button>}
-    </div>}
-    <p className="footnote">{t('mdl.footnote')}</p>
+    {layout === 'tablet' && <Dialog open={!!selected} onClose={closeDetail} title={selected?.name ?? t('mdl.heading')}
+      className="model-sheet" detail restoreFocus={sourceButton}>
+      {selected && renderDetail(selected)}
+    </Dialog>}
   </div>
 }

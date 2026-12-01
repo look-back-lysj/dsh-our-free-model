@@ -104,7 +104,7 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
       await row.waitFor()
       return row
     }
-    const failedRow = async page => {
+    const failedRow = async (page, { checkTestAction = true } = {}) => {
       const row = rowFor(page, failedId)
       await row.waitFor()
       const state = row.locator('.model-state')
@@ -114,7 +114,12 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
       assert.equal(await state.locator('small[title]').textContent(), detail)
       assert.equal(await state.locator('small[title]').getAttribute('title'), detail)
       assert.ok((await row.ariaSnapshot()).includes(detail), '读屏树必须保留完整失败原因')
-      assert.equal(await row.getByRole('button', { name: '测试模型：' + failedId, exact: true }).isEnabled(), true, '失败模型仍可发起测试')
+      if (checkTestAction) {
+        await row.locator('.model-entry').press('Enter')
+        assert.equal(await page.getByRole('button', { name: '测试模型：' + failedId, exact: true }).isEnabled(), true, '失败模型仍可发起测试')
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(id => document.activeElement.closest('[data-model-id]')?.dataset.modelId === id, failedId)
+      }
       return row
     }
 
@@ -147,7 +152,11 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
           await page.getByRole('combobox', { name: '筛选可用状态' }).selectOption('unknown')
           await failedRow(page)
           const unknown = summary.catalog.filter(row => (row.availability ?? 'unknown') === 'unknown')
-          await page.waitForFunction(count => document.querySelector('[role=table]').getAttribute('aria-rowcount') === String(count + 1), unknown.length)
+          const count = new Intl.NumberFormat('zh-CN')
+          assert.equal(await page.getByTestId('model-result-count').textContent(),
+            count.format(unknown.length) + ' / ' + count.format(summary.catalog.length) + ' 个模型')
+          if (width >= 720) assert.equal(await page.getByRole('table').getAttribute('aria-rowcount'), String(unknown.length + 1))
+          else await page.getByRole('list', { name: '模型清单' }).waitFor()
           await page.getByRole('combobox', { name: '筛选可用状态' }).selectOption('available')
           await page.waitForFunction(id => !document.querySelector('[data-model-id=' + JSON.stringify(id) + ']'), failedId)
           assert.equal(await rowFor(page, successId).count(), 1)
@@ -164,11 +173,24 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
           await page.getByRole('combobox', { name: '筛选渠道' }).selectOption('all')
           await page.getByRole('searchbox', { name: '搜索模型' }).fill('')
 
+          const search = page.getByRole('searchbox', { name: '搜索模型' })
+          await search.fill('不存在的模型')
+          await page.getByTestId('models-ready').locator('.ui-page-state-empty').waitFor()
+          await search.press('Control+a')
+          await search.press('Backspace')
+          await rowFor(page, failedId).waitFor()
+          assert.equal(await search.evaluate(node => document.activeElement === node), true, '恢复默认检查器时应保留搜索焦点')
+          await page.keyboard.press('Tab')
+          assert.equal(await page.getByRole('combobox', { name: '筛选渠道' }).evaluate(node => document.activeElement === node), true)
+
           const readsBefore = summaryReads
           await page.reload()
-          const row = await failedRow(page)
+          const row = await failedRow(page, { checkTestAction: false })
           assert.ok(summaryReads > readsBefore, '刷新必须重新读取真实管理摘要')
-          await row.getByRole('button', { name: '测试模型：' + failedId, exact: true }).click()
+          await row.locator('.model-entry').press('Enter')
+          const testControl = page.getByRole('button', { name: '测试模型：' + failedId, exact: true })
+          assert.equal(await testControl.isEnabled(), true, '失败模型仍可发起测试')
+          await testControl.click()
           const result = page.getByRole('region', { name: '模型测试结果' })
           await result.locator('p').waitFor()
           assert.ok((await result.textContent()).includes(detail))
@@ -178,7 +200,7 @@ test('standalone 真实模型行保留持久化实测结果、原因和原有筛
           assert.ok(await page.locator('[data-model-id]').count() < summary.catalog.length, '必须使用真实虚拟化，不能挂载全部模型')
           assert.equal(await row.evaluate(element => element.scrollWidth <= element.clientWidth), true, '长错误不能撑宽模型行')
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '页面不能产生横向溢出')
-          const scroll = page.getByRole('rowgroup', { name: '滚动模型列表' })
+          const scroll = page.locator('.model-scroll')
           await scroll.press('End')
           await rowFor(page, lastId).waitFor()
           assert.equal(await rowFor(page, lastId).locator('.model-state .ui-badge').textContent(), '清单已收录')
