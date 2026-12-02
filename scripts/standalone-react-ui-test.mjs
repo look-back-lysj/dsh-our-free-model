@@ -15,7 +15,7 @@ const server = http.createServer((req, res) => { void management.handleRequest(r
 server.listen(0, '127.0.0.1'); await once(server, 'listening')
 const baseUrl = `http://127.0.0.1:${server.address().port}`
 management.setPort(server.address().port)
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.OFM_BROWSER_EXECUTABLE })
 const settings = {
   enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   defaultMaxTokens: 32768, probeIntervalMinutes: 15,
@@ -424,10 +424,10 @@ try {
     window.scrollTo(0, 0)
     return titlebar
   })
-  assert.equal((await page.locator('.atlas-topbar').boundingBox()).y, 36)
+  assert.equal((await page.locator('.atlas-topbar').boundingBox()).y, 40)
   await menu.press('Enter')
   await settled(drawer)
-  assert.equal((await drawer.boundingBox()).y, 36)
+  assert.equal((await drawer.boundingBox()).y, 40)
   await page.keyboard.press('Escape')
   await unlocked()
   await hostTitlebar.evaluate(node => node.remove())

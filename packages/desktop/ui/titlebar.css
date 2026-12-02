@@ -1,139 +1,109 @@
-/* ===== OFM 桌面版·自定义标题栏 ===== */
-/* 注入到 webview，替换系统标题栏 */
+/* Injected by the desktop shell into the standalone management page. */
+:root:has(#ofm-titlebar) { --desktop-titlebar: 40px; }
 
-/* 标题栏容器 */
 #ofm-titlebar {
   position: fixed;
-  top: 0; left: 0; right: 0;
-  height: 36px;
+  inset: 0 0 auto;
+  z-index: 99999;
+  box-sizing: border-box;
+  block-size: var(--desktop-titlebar, 40px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0 0 16px;
-  z-index: 99999;
-  -webkit-app-region: drag;
+  gap: var(--s-2, 8px);
+  padding-inline: var(--s-4, 16px) 0;
+  background: var(--atlas-group, #F3F2EE);
+  box-shadow: inset 0 -1px var(--line-2, rgb(0 0 0 / 16%));
+  color: var(--fg-0, #101216);
   user-select: none;
-  font-family: ui-monospace, 'Cascadia Code', monospace;
+  -webkit-app-region: drag;
 }
 
-/* 给主内容留出标题栏空间 */
-#root {
-  padding-top: 36px !important;
+:root[data-theme="dark"] #ofm-titlebar {
+  background: var(--atlas-group, #14171C);
+  box-shadow: inset 0 -1px var(--line-2, rgb(255 255 255 / 16%));
+  color: var(--fg-0, #F5F6F8);
 }
+
+#root { padding-top: var(--desktop-titlebar, 40px) !important; }
 #root .app-shell {
   padding-top: 0 !important;
-  min-height: calc(100vh - 36px);
+  min-height: calc(100dvh - var(--desktop-titlebar, 40px));
 }
-#root .app-shell > main {
-  min-height: calc(100vh - 36px) !important;
-}
+#root .app-shell > main { min-height: calc(100dvh - var(--desktop-titlebar, 40px)) !important; }
 #root .sidebar {
-  height: calc(100vh - 36px);
-  top: 36px;
+  height: calc(100dvh - var(--desktop-titlebar, 40px));
+  top: var(--desktop-titlebar, 40px);
 }
 
-/* ===== 夜·赛博终端 ===== */
-[data-theme="dark"] #ofm-titlebar {
-  background: #0a0d13;
-  border-bottom: 1px solid rgba(0,208,192,0.12);
-  color: #c8d0d8;
+#ofm-titlebar .ofm-tb-title {
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2, 8px);
+  font: var(--type-label, 550 12px/18px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif);
+}
+#ofm-titlebar .ofm-tb-title::before {
+  content: "";
+  flex: 0 0 4px;
+  block-size: 14px;
+  border-radius: var(--r-1, 4px);
+  background: var(--accent, #2457D6);
+}
+:root[data-theme="dark"] #ofm-titlebar .ofm-tb-title::before { background: var(--accent, #8FADFF); }
+#ofm-titlebar .ofm-tb-title span {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-synthesis: none;
+  opacity: .999;
+  will-change: opacity;
 }
 
-[data-theme="dark"] .ofm-tb-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 2px;
-  color: rgba(0,208,192,0.7);
-}
-
-[data-theme="dark"] .ofm-tb-title::before {
-  content: '▮ ';
-  color: #00d0c0;
-  animation: tb-blink 1.2s step-end infinite;
-}
-
-[data-theme="dark"] .ofm-tb-btn {
-  color: #5a6a7a;
-}
-[data-theme="dark"] .ofm-tb-btn:hover {
-  background: rgba(0,208,192,0.1);
-  color: #00d0c0;
-}
-[data-theme="dark"] .ofm-tb-btn.close:hover {
-  background: rgba(233,69,66,0.2);
-  color: #e94542;
-}
-
-/* ===== 昼·流光岁月 ===== */
-[data-theme="light"] #ofm-titlebar,
-:root:not([data-theme="dark"]) #ofm-titlebar {
-  background: #f9f7f2;
-  border-bottom: 1px solid rgba(180,83,9,0.08);
-  color: #3a2e1e;
-}
-
-[data-theme="light"] .ofm-tb-title,
-:root:not([data-theme="dark"]) .ofm-tb-title {
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 1.5px;
-  color: rgba(180,83,9,0.6);
-  font-family: Georgia, serif;
-}
-
-[data-theme="light"] .ofm-tb-title::before,
-:root:not([data-theme="dark"]) .ofm-tb-title::before {
-  content: '● ';
-  font-size: 6px;
-  color: #b45309;
-  vertical-align: middle;
-}
-
-[data-theme="light"] .ofm-tb-btn,
-:root:not([data-theme="dark"]) .ofm-tb-btn {
-  color: #a89880;
-}
-[data-theme="light"] .ofm-tb-btn:hover,
-:root:not([data-theme="dark"]) .ofm-tb-btn:hover {
-  background: rgba(180,83,9,0.06);
-  color: #b45309;
-}
-[data-theme="light"] .ofm-tb-btn.close:hover,
-:root:not([data-theme="dark"]) .ofm-tb-btn.close:hover {
-  background: rgba(200,60,50,0.1);
-  color: #c8402e;
-}
-
-/* ===== 按钮通用 ===== */
-.ofm-tb-actions {
+#ofm-titlebar .ofm-tb-actions {
+  flex: none;
   display: flex;
   align-items: center;
   -webkit-app-region: no-drag;
 }
-
-.ofm-tb-btn {
-  width: 46px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
+#ofm-titlebar .ofm-tb-btn {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  inline-size: var(--target, 40px);
+  block-size: var(--target, 40px);
+  min-inline-size: 40px;
+  min-block-size: 40px;
+  padding: 0;
+  border: 0;
   background: transparent;
+  color: inherit;
   cursor: pointer;
-  font-size: 14px;
-  transition: background 0.15s, color 0.15s;
+  -webkit-app-region: no-drag;
 }
-
-.ofm-tb-btn svg {
-  width: 12px;
-  height: 12px;
+#ofm-titlebar .ofm-tb-btn::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--s-1, 4px);
+  border-radius: var(--r-2, 8px);
+  background: var(--hover-surface, rgb(128 128 128 / 14%));
+  opacity: 0;
+  transition: opacity var(--dur-1, 120ms) ease-out;
 }
-
-@keyframes tb-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+#ofm-titlebar .ofm-tb-btn:hover::before,
+#ofm-titlebar .ofm-tb-btn:active::before { opacity: 1; }
+#ofm-titlebar .ofm-tb-btn:active::before { background: var(--selected-neutral, rgb(128 128 128 / 24%)); }
+#ofm-titlebar .ofm-tb-btn:focus-visible {
+  outline: var(--focus-size, 2px) solid var(--focus-ring, #2457D6);
+  outline-offset: -4px;
+  border-radius: var(--r-2, 8px);
 }
+:root[data-theme="dark"] #ofm-titlebar .ofm-tb-btn:focus-visible { outline-color: var(--focus-ring, #8FADFF); }
+#ofm-titlebar .ofm-tb-btn svg { inline-size: 14px; block-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ofm-tb-title::before { animation: none !important; }
+  #ofm-titlebar .ofm-tb-btn::before { transition: none; }
 }

@@ -1,8 +1,252 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><title>启动失败</title>
-<style>body{margin:32px;font:16px/1.7 system-ui;background:#0d1117;color:#edf2f8}h1{font-size:22px;color:#00d0c0}p{overflow-wrap:anywhere}small{color:#a8b3c4}</style>
-<h1 id="h1">本地服务未能启动</h1><p id="reason">请检查安装是否完整，以及数据目录是否被另一个独立服务占用。</p>
-<small id="hint">可从系统托盘退出程序后重试。已有账号和配置会保留。</small>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <script>
-(function(){var en=(navigator.language||'').toLowerCase().startsWith('en');if(!en)return;document.documentElement.lang='en';document.title='Startup failed';document.getElementById('h1').textContent='Local service failed to start';document.getElementById('reason').textContent='Check that the installation is complete and the data directory is not in use by another standalone service.';document.getElementById('hint').textContent='Quit from the system tray and retry. Accounts and settings are preserved.';})();
-</script></html>
+  // The bundled pages have their own origin. Follow the OS unless a local
+  // theme preference already exists for that origin.
+  {
+    const preference = matchMedia('(prefers-color-scheme: dark)');
+    let saved;
+    try { saved = localStorage.getItem('ofm-theme'); } catch {}
+    const follow = () => {
+      document.documentElement.dataset.theme = preference.matches ? 'dark' : 'light';
+    };
+    if (saved === 'light' || saved === 'dark') {
+      document.documentElement.dataset.theme = saved;
+    } else {
+      follow();
+      preference.addEventListener('change', follow);
+    }
+  }
+</script>
+<title>OFM 启动失败</title>
+<style>
+  /* Bootstrap colors and type from standalone/frontend/system/tokens.css. */
+  :root {
+    color-scheme: light;
+    --workspace: #FBFBF9;
+    --surface: #F3F2EE;
+    --control: #FFFFFF;
+    --ink: #101216;
+    --muted: #3F4650;
+    --line: rgb(0 0 0 / 16%);
+    --accent: #2457D6;
+    --font: "Inter var", "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    --s-1: 4px;
+    --s-2: 8px;
+    --s-4: 16px;
+    --s-5: 24px;
+    --s-6: 32px;
+    --r-1: 4px;
+    --r-4: 16px;
+    --dur-2: 180ms;
+    --s-3: 12px;
+    --r-2: 8px;
+    --r-3: 12px;
+    --target: 40px;
+    --focus-size: 2px;
+    --focus-offset: 2px;
+    background: var(--workspace);
+    color: var(--ink);
+    font: 400 14px/22px var(--font);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --workspace: #0D0F12;
+    --surface: #14171C;
+    --control: #1C2025;
+    --ink: #F5F6F8;
+    --muted: #B9C0CA;
+    --line: rgb(255 255 255 / 16%);
+    --accent: #8FADFF;
+  }
+  * { box-sizing: border-box; }
+  html {
+    overflow-y: auto;
+    scroll-padding-block: var(--s-2);
+  }
+  body {
+    min-block-size: 100vh;
+    min-block-size: 100dvh;
+    margin: 0;
+    padding: clamp(var(--s-4), 4vw, var(--s-6));
+    display: grid;
+    place-items: safe center;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .brand::before {
+    content: "";
+    flex: 0 0 var(--s-1);
+    block-size: 14px;
+    border-radius: var(--r-1);
+    background: var(--accent);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(22px, 5vw, 28px);
+    font-weight: 650;
+    line-height: 1.25;
+    letter-spacing: -.018em;
+    text-wrap: balance;
+  }
+  main {
+    inline-size: min(100%, 34rem);
+    padding: clamp(var(--s-4), 4vw, var(--s-5));
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-4);
+  }
+  h1 { margin-block-start: var(--s-4); }
+  #cause {
+    margin: var(--s-2) 0 var(--s-4);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .recovery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
+    align-items: start;
+  }
+  .recovery details { min-inline-size: 0; }
+  summary, button {
+    min-block-size: var(--target);
+    min-inline-size: var(--target);
+    padding: var(--s-2) var(--s-3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+    background: var(--control);
+    color: var(--ink);
+    cursor: pointer;
+    font: 600 13px/20px var(--font);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-2);
+    list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after {
+    content: "";
+    flex: 0 0 6px;
+    block-size: 6px;
+    margin-inline: 2px;
+    border-block-end: 1px solid currentColor;
+    border-inline-end: 1px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform var(--dur-2) ease-out;
+  }
+  details[open] > summary::after { transform: translateY(1px) rotate(225deg); }
+  summary:hover, button:hover { border-color: var(--accent); }
+  :is(summary, button):focus-visible { outline: var(--focus-size) solid var(--accent); outline-offset: var(--focus-offset); }
+  .recovery-panel {
+    margin-block-start: var(--s-2);
+    padding: var(--s-3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-3);
+    background: var(--control);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .recovery-panel ol { margin: 0; padding-inline-start: 20px; }
+  .recovery-panel li + li { margin-block-start: var(--s-1); }
+  #reason { margin: 0 0 var(--s-2); white-space: pre-wrap; user-select: text; }
+  #copy-status { margin: var(--s-2) 0 0; }
+  #copy-status:empty { margin: 0; }
+  .brand span, h1, #cause, summary span, button span, li, #reason, #copy-status {
+    font-synthesis: none;
+    opacity: .999;
+    will-change: opacity;
+  }
+  @media (max-width: 420px) {
+    .recovery { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    summary::after { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <main aria-labelledby="error-title">
+    <p class="brand"><span>Our Free Model</span></p>
+    <h1 id="error-title">本地服务未能启动</h1>
+    <p id="cause" role="status">请检查安装资源和数据目录权限。</p>
+    <div class="recovery">
+      <details name="startup-recovery">
+        <summary><span>重试步骤</span></summary>
+        <div class="recovery-panel">
+          <ol>
+            <li>在系统托盘的 OFM 菜单选择「退出」。</li>
+            <li>按上方原因排查后，重新打开 Our Free Model。</li>
+          </ol>
+        </div>
+      </details>
+      <details name="startup-recovery">
+        <summary><span>查看启动诊断</span></summary>
+        <div class="recovery-panel">
+          <p id="reason">请检查安装资源和数据目录权限。</p>
+          <button type="button" id="copy-diagnostic"><span>复制诊断</span></button>
+          <p id="copy-status" role="status"></p>
+        </div>
+      </details>
+    </div>
+  </main>
+<script>
+  const recovery = document.querySelector('.recovery');
+  const keepVisible = node => node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  for (const disclosure of recovery.querySelectorAll('details')) {
+    disclosure.addEventListener('toggle', () => {
+      if (disclosure.open) keepVisible(disclosure);
+    });
+  }
+  recovery.addEventListener('focusin', event => {
+    if (event.target.matches(':focus-visible')) keepVisible(event.target);
+  });
+
+  // The Tauri startup window assigns the real reason through textContent.
+  const reason = document.getElementById('reason');
+  const cause = document.getElementById('cause');
+  const fallback = cause.textContent;
+  const translations = new Map([
+    ['Unexpected service handshake', '本地服务返回了无法识别的启动应答。'],
+    ['Cannot open desktop service input', '无法打开本地服务的输入通道。'],
+  ]);
+  const showCause = () => {
+    const message = reason.textContent.trim();
+    cause.textContent = translations.get(message) ?? (/[\u3400-\u9fff]/.test(message) ? message : fallback);
+  };
+  new MutationObserver(showCause).observe(reason, { childList: true, characterData: true, subtree: true });
+  showCause();
+  document.getElementById('copy-diagnostic').addEventListener('click', async () => {
+    const feedback = document.getElementById('copy-status');
+    try {
+      await navigator.clipboard.writeText(reason.textContent.trim());
+      feedback.textContent = '已复制启动诊断。';
+    } catch {
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        range.selectNodeContents(reason);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        feedback.textContent = '已选中诊断，可手动复制。';
+      } else {
+        feedback.textContent = '复制未完成，请手动选中文字。';
+      }
+    }
+  });
+</script>
+</body>
+</html>
