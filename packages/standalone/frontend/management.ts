@@ -21,6 +21,11 @@ function redact(value: string, body: unknown): string {
 }
 
 const displayableMessage = Symbol()
+const businessFailures = new WeakMap<Error, { ok: false; message?: string }>()
+
+export function businessFailureResult(error: unknown) {
+  return error instanceof Error ? businessFailures.get(error) : undefined
+}
 
 function withDisplayMessage<T extends Error>(error: T) {
   return Object.assign(error, { [displayableMessage]: true })
@@ -98,10 +103,9 @@ export function responseFailure(status: number, value: any, body?: unknown, path
  * `signOutOn401` 决定 401 是否要踢掉整个控制台会话。默认要（管理会话确实过期了），
  * 但反馈页的 401 是"GitHub 登录失效"，不是"管理会话失效" —— 那种情况踢到登录页会
  * 让用户丢掉已经写好的反馈正文，而重连 GitHub 本来只需要在页面里点一下。
- * `acceptBusinessFailure` 用于把 `ok: false` 作为业务结果展示的调用。
  */
 export async function management<T>(path: string, body?: unknown, signal?: AbortSignal, options?: {
-  signOutOn401?: boolean; timeoutMs?: number; acceptBusinessFailure?: boolean
+  signOutOn401?: boolean; timeoutMs?: number
 }): Promise<T> {
   const epoch = sessionGeneration()
   const method = body === undefined ? 'GET' : 'POST'
@@ -122,8 +126,13 @@ export async function management<T>(path: string, body?: unknown, signal?: Abort
     const operation = body && typeof body === 'object' && 'method' in body && typeof body.method === 'string' ? body.method : undefined
     reportAccessFailure(response.status, epoch, { path, method, operation })
   }
-  if (!response.ok || value === undefined || (value?.ok === false && !options?.acceptBusinessFailure)) {
-    throw responseFailure(response.status, value, body, path)
+  if (!response.ok || value === undefined || value?.ok === false) {
+    const error = responseFailure(response.status, value, body, path)
+    if (response.ok && value?.ok === false) {
+      const message = typeof value.message === 'string' ? redact(value.message, body) : undefined
+      businessFailures.set(error, { ok: false, message })
+    }
+    throw error
   }
   return value as T
 }

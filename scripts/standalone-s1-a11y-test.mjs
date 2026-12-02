@@ -48,6 +48,8 @@ let browser
 
 const plugin = { id: 'plugin:atlas-test:report', pluginId: 'atlas-test', pageId: 'report',
   title: '测试插件报告', icon: 'chart', url: '/api/management/plugins/assets/atlas-test/report.html', version: '1', builtin: false }
+const selfTestPlugin = { id: 'fixture-self-test', name: '自检测试插件', version: '1.0.0', source: 'local',
+  kinds: ['enhancement'], enabled: true, state: 'ready', requires: [], provides: [], config: [], values: {}, secrets: [], selfTestAvailable: true }
 const settings = { enabled: true, exposeRegionModels: true, streamRecovery: true, standaloneProbe: false,
   defaultMaxTokens: 32768, probeIntervalMinutes: 15, hiddenModelIds: [], hideFreeModels: false, hideEacModels: false }
 
@@ -81,8 +83,17 @@ async function scenario(options, run) {
     switch (endpoint) {
       case '/summary': return reply({ version: 'test', baseUrl: origin, networkMode: 'fixture',
         catalog: [], dataDir: 'isolated', settings: { ...settings, enabled: !state.paused },
-        channels: { state: 'ready' }, plugins: { pages: state.plugins } })
+        channels: { state: 'ready' }, eacAuth: { local: false }, plugins: { pages: state.plugins } })
       case '/stats': return reply(buildStats({}, []))
+      case '/channels/rpc': {
+        const { method, payload } = route.request().postDataJSON()
+        if (method === 'provider.status') return reply({ ok: true, value: {
+          statuses: Object.fromEntries(payload.providers.map(id => [id, { accounts: { total: 0, enabled: 0 } }])),
+        } })
+        return reply({ ok: true, value: { autoCheckin: { enabled: false } } })
+      }
+      case '/eac/status': return reply({ available: true, authorized: false, local: false })
+      case '/eac/pool': return reply({ inflight: 0, pool: 100, active24h: 0 })
       case '/desktop-update': return reply(state.desktopUpdate)
       case '/desktop-update/download':
         state.downloads = (state.downloads ?? 0) + 1
@@ -91,7 +102,9 @@ async function scenario(options, run) {
       case '/disclaimer': return reply({ acknowledged: true })
       case '/logout': state.authenticated = false; return reply({ ok: true })
       case '/plugins': return state.denied ? reply({ error: 'Forbidden' }, 403)
-        : reply({ installed: [], registry: { plugins: [] }, audit: [], pages: state.plugins, settings: {}, updates: [] })
+        : reply({ installed: state.selfTestStatus ? [selfTestPlugin] : [], registry: { plugins: [] },
+          audit: [], pages: state.plugins, settings: {}, updates: [] })
+      case '/plugins/self-test': return reply({ ok: false, message: '请先在插件配置中保存服务地址' }, state.selfTestStatus ?? 200)
       default: return reply({ ok: true })
     }
   })
@@ -153,8 +166,14 @@ async function sharedDetailFixture() {
         import { Dialog } from './components/dialog'
         import { ListDetailLayout } from './components/workbench-dialog'
         import { management } from './management'
-        window.readSelfTestForFixture = retrieveFailure => management('/plugins/self-test', { id: 'local-fixture' }, undefined,
-          { acceptBusinessFailure: retrieveFailure })
+        window.readSelfTestForFixture = async status => {
+          const originalFetch = window.fetch
+          window.fetch = async () => new Response(JSON.stringify({ ok: false, message: 'Self-check fixture verdict' }), { status })
+          try {
+            // 旧调用即使仍传豁免选项，管理请求也必须拒绝。
+            return await management('/plugins/self-test', { id: 'local-fixture' }, undefined, { acceptBusinessFailure: true })
+          } finally { window.fetch = originalFetch }
+        }
         const rows = Array.from({length: 9}, (_, index) => ({ id: 'local["id"]/' + index, name: '账户 ' + (index + 1) }))
         function Detail() {
           const [draft, setDraft] = useState('')
@@ -193,7 +212,9 @@ async function sharedDetailFixture() {
             </section>
           </main>
         }
-        createRoot(document.querySelector('#root')).render(<Fixture />)
+        const root = createRoot(document.querySelector('#root'))
+        root.render(<Fixture />)
+        window.showPageStateForFixture = (kind, title) => root.render(<main><StateSlot kind={kind} scope="page" title={title} /></main>)
       `,
     },
     jsx: 'automatic', platform: 'browser', target: 'es2022', bundle: true, write: false,
@@ -254,6 +275,7 @@ async function verifySharedDetail(page) {
   await page.getByRole('dialog', { name: '页面帮助' }).waitFor()
   await page.keyboard.press('Escape')
   await focusIs(page, helpTrigger)
+  console.log('ok  390px 外部帮助弹层关闭回到触发按钮')
   await assertLayout(page, detail)
 
   await page.setViewportSize({ width: 320, height: 740 })
@@ -287,6 +309,7 @@ async function verifySharedDetail(page) {
   await page.setViewportSize({ width: 320, height: 740 })
 
   const statuses = page.locator('.status-examples')
+  assert.equal(await statuses.getByRole('heading').count(), 0, '行级状态不得增加标题导航项')
   await statuses.getByText('管理会话已失效，请重新登录', { exact: true }).waitFor()
   await statuses.getByText('需要所有者权限', { exact: true }).waitFor()
   assert.equal(await statuses.locator('time').getAttribute('datetime'), '2026-12-02T03:00:00.000Z')
@@ -304,18 +327,13 @@ async function verifySharedDetail(page) {
   await statuses.getByRole('button', { name: '重试此账户' }).click()
   assert.equal(await next.evaluate(node => node.offsetTop), before)
 
-  let selfTestStatus = 200
-  await page.route('**/api/management/plugins/self-test', route => route.fulfill({
-    status: selfTestStatus, json: { ok: false, message: 'Unconfigured test fixture' },
-  }))
-  const runSelfTest = retrieveFailure => page.evaluate(async choice => {
-    try { return await window.readSelfTestForFixture(choice) }
-    catch (error) { return error.status }
-  }, retrieveFailure)
-  assert.equal(await runSelfTest(false), 200)
-  assert.deepEqual(await runSelfTest(true), { ok: false, message: 'Unconfigured test fixture' })
-  selfTestStatus = 403
-  assert.equal(await runSelfTest(true), 403)
+  const failure = status => page.evaluate(async value => {
+    try { return { resolved: await window.readSelfTestForFixture(value) } }
+    catch (error) { return { rejected: error.status } }
+  }, status)
+  assert.deepEqual(await failure(200), { rejected: 200 })
+  assert.deepEqual(await failure(403), { rejected: 403 })
+  console.log('ok  同一内存响应体 ok:false 在 HTTP 200 和 403 均拒绝，并保留原状态码')
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1024, height: 768 })
@@ -343,6 +361,50 @@ async function verifySharedDetail(page) {
     }
     fs.writeFileSync(path.join(screenshotDir, 'glyph-bounds.json'), JSON.stringify(glyphs, null, 2) + '\n')
   }
+
+  for (const [kind, title] of Object.entries({
+    loading: '读取中', empty: '暂无条目', error: '读取失败', permission: '需要权限',
+    offline: '设备离线', update: '正在更新', disabled: '该功能暂不可用',
+  })) {
+    await page.evaluate(([stateKind, stateTitle]) => window.showPageStateForFixture(stateKind, stateTitle), [kind, title])
+    await page.locator(`main > [data-scope="page"][data-state="${kind}"]`).waitFor()
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1, `${kind} 页级状态须有且只有一个一级标题`)
+    assert.equal(await page.getByRole('heading', { level: 1, name: title, exact: true }).count(), 1, kind)
+  }
+  console.log('ok  七种页级状态各有一个可读一级标题，行级状态不进入标题导航')
+}
+
+async function verifyChannelMountFocus() {
+  for (const [routeName, title, focus] of [
+    ['channels', '账号渠道', 'heading'],
+    ['eac', 'EAC 协付渠道', 'heading'],
+    ['channels', '账号渠道', 'toolbar'],
+    ['eac', 'EAC 协付渠道', 'body'],
+  ]) {
+    await scenario({}, async page => {
+      let release
+      const pendingChunk = new Promise(resolve => { release = resolve })
+      await page.route('**/assets/channels-*.js', async route => {
+        await pendingChunk
+        await route.continue()
+      })
+      const channelRoot = page.locator('#channel-root')
+      const loading = channelRoot.getByRole('heading', { name: '正在加载渠道管理…' })
+      const toolbar = page.getByRole('button', { name: '打开命令面板' })
+      try {
+        await page.goto(origin + '/#/' + routeName, { waitUntil: 'domcontentloaded' })
+        await loading.waitFor()
+        await loading.evaluate(node => { node.tabIndex = -1; node.focus() })
+        await focusIs(page, loading)
+        if (focus === 'toolbar') await toolbar.focus()
+        if (focus === 'body') await loading.evaluate(node => node.blur())
+      } finally { release() }
+      const ready = channelRoot.getByRole('heading', { name: title, exact: true, level: 1 })
+      await ready.waitFor()
+      await focusIs(page, focus === 'toolbar' ? toolbar : focus === 'body' ? page.locator('body') : ready)
+    })
+  }
+  console.log('ok  渠道与 EAC 首载接续丢失的焦点，保留加载期间主动转移的焦点')
 }
 
 try {
@@ -350,6 +412,17 @@ try {
   console.log(`Chromium ${browser.version()}，Playwright 浏览器断言开始`)
   await scenario({}, verifySharedDetail)
   console.log('ok  S2 列表详情保留草稿、双向绕焦、跨屏返焦、七态与局部重试')
+  await verifyChannelMountFocus()
+  await scenario({ selfTestStatus: 200 }, async (page, _context, state) => {
+    await page.goto(origin + '/#/plugins')
+    const center = page.getByTestId('plugins-page')
+    await center.getByRole('button', { name: '自检', exact: true }).click()
+    await center.getByRole('alert').getByText(t('px.selfTestServiceAddress'), { exact: true }).waitFor()
+    state.selfTestStatus = 403
+    await center.getByRole('button', { name: '自检', exact: true }).click()
+    await center.getByRole('alert').getByText(/^未能执行自检/).waitFor()
+  })
+  console.log('ok  插件自检业务失败保留对应提示，HTTP 403 保留请求失败提示')
   for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
     await scenario({ viewport: { width, height } }, async page => {
       await page.goto(origin)

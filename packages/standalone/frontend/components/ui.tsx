@@ -314,14 +314,14 @@ export function Tabs({ children, adjacent, ...props }: ChoicesProps & {
   </>
 }
 
-export function ProgressState({ title, detail, value, className, label = title }: {
-  title: string; detail?: string; value?: number; className?: string; label?: string
+export function ProgressState({ title, detail, value, className, label = title, heading: Title = 'strong' }: {
+  title: string; detail?: string; value?: number; className?: string; label?: string; heading?: 'h1' | 'strong'
 }) {
   const detailId = React.useId()
   const known = typeof value === 'number' && Number.isFinite(value)
   const percent = known ? Math.max(0, Math.min(100, value)) : undefined
   return <div className={cn('ui-progress', className)} data-indeterminate={!known || undefined}>
-    <div><strong>{title}</strong>{detail && <span id={detailId}>{detail}</span>}</div>
+    <div><Title>{title}</Title>{detail && <span id={detailId}>{detail}</span>}</div>
     <progress className="ui-sr-only" aria-label={label} aria-describedby={detail ? detailId : undefined}
       max={100} value={percent} />
     <span className="ui-progress-track" aria-hidden="true">
@@ -337,7 +337,7 @@ const slotLabels = {
 } as const
 
 type StateSlotProps = { scope?: 'page' | 'section' | 'row'; title?: string; detail?: React.ReactNode
-  actions?: React.ReactNode; announce?: boolean; className?: string } & (
+  actions?: React.ReactNode; announce?: boolean; className?: string; ref?: React.Ref<HTMLDivElement> } & (
     | { kind: 'permission'; status?: 401 | 403 }
     | { kind: 'offline'; lastSuccessAt?: string | number | null }
     | { kind: 'update'; value?: number }
@@ -345,10 +345,10 @@ type StateSlotProps = { scope?: 'page' | 'section' | 'row'; title?: string; deta
   )
 
 export function StateSlot(props: StateSlotProps) {
-  const { kind, scope = 'section', detail, actions, announce = true, className } = props
+  const { kind, scope = 'section', detail, actions, announce = true, className, ref } = props
   const status = kind === 'permission' ? props.status : undefined
   const title = props.title ?? t(status === 401 ? 'err.sessionExpired' : slotLabels[kind])
-  const wrapper = { className: cn('ui-state-slot', className), 'data-state': kind, 'data-scope': scope }
+  const wrapper = { ref, className: cn('ui-state-slot', className), 'data-state': kind, 'data-scope': scope }
   if (kind !== 'offline' && kind !== 'update' && kind !== 'disabled' && scope !== 'row') {
     return <div {...wrapper} data-status={status}>
       <PageState kind={kind} title={title} detail={detail} actions={actions} announce={announce}
@@ -360,10 +360,11 @@ export function StateSlot(props: StateSlotProps) {
   const tone = kind === 'error' ? 'error' : kind === 'permission' || kind === 'offline' ? 'warning' : 'neutral'
   const stamp = kind === 'offline' && props.lastSuccessAt != null ? new Date(props.lastSuccessAt) : null
   const lastSuccess = stamp && Number.isFinite(stamp.getTime()) ? stamp : null
+  const Title = scope === 'page' ? 'h1' : 'strong'
   return <div {...wrapper} data-status={status}>
     <InlineNotice tone={tone} actions={actions}>
       <div role={role} aria-atomic={role ? true : undefined}>
-        {kind === 'update' ? <ProgressState title={title} value={props.value} /> : <strong>{title}</strong>}
+        {kind === 'update' ? <ProgressState title={title} value={props.value} heading={Title} /> : <Title>{title}</Title>}
         {detail && <div>{detail}</div>}
         {kind === 'offline' && <div>{t('s2.state.lastSuccess')}{' '}
           {lastSuccess ? <time dateTime={lastSuccess.toISOString()}>

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { AppShell } from './components/shell'
 import type { ServiceState } from './components/shell'
@@ -20,7 +20,7 @@ import { DesktopUpdate } from './desktop-update'
 import { SponsorPage, SponsorNotice } from './sponsor'
 import { Feedback } from './feedback'
 import { FEEDBACK_ENABLED, hashPage, isCorePage, navigationFor, pageHref, pageIdsFor, pageLabel, permissionMatches } from './navigation'
-import { failureMessage, localizedFailure, management } from './management'
+import { businessFailureResult, failureMessage, localizedFailure, management } from './management'
 import { advanceSession, sessionGeneration } from './session-events.mjs'
 import type { Host, Page, PluginPage as PluginPageRecord, RefreshOutcome, ServiceSettings, Stats, StatsIssue, Summary } from './types'
 import './app.css'
@@ -100,15 +100,46 @@ function NativeMount({ host }: { host: Host }) {
 function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Summary & { reload(): void } }) {
   const { module, failed } = useRouteModule(loadChannels)
   const summaryRef = useRef(summary)
+  const channelRoot = useRef<HTMLDivElement>(null)
+  const hadLoadingFocus = useRef(false)
+  const loadingRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    return () => {
+      // 读取卸载瞬间的焦点，避免把早已离开的用户带回页面。
+      hadLoadingFocus.current = node.contains(document.activeElement)
+    }
+  }, [])
   summaryRef.current = summary
+  useLayoutEffect(() => {
+    const root = channelRoot.current
+    if (!module || !root || !hadLoadingFocus.current) return
+    hadLoadingFocus.current = false
+    if (document.activeElement !== document.body) return
+    function stop() {
+      observer.disconnect()
+      document.removeEventListener('focusin', stop)
+    }
+    // 渠道模块使用独立的 React 根节点，标题在其自身提交时出现。
+    const observer = new MutationObserver(() => {
+      const title = root.querySelector('h1')
+      if (!title) return
+      stop()
+      if (document.activeElement !== document.body) return
+      title.tabIndex = -1
+      title.focus({ preventScroll: true })
+    })
+    observer.observe(root, { childList: true, subtree: true })
+    document.addEventListener('focusin', stop)
+    return stop
+  }, [module])
   useEffect(() => {
     if (!module) return
     module.show(kind, summaryRef.current)
     return () => module.hide()
   }, [module, kind])
   if (failed) return <BrokenPage title={t('atlas.pageFailed')} detail={t('atlas.pageFailedDetail')} retry={() => location.reload()} />
-  return <div id="channel-root" className="ofm_root">
-    {!module && <StateSlot scope="page" kind="loading" title={t('ui.loadingChannels')} />}
+  return <div id="channel-root" className="ofm_root" ref={channelRoot}>
+    {!module && <StateSlot ref={loadingRef} scope="page" kind="loading" title={t('ui.loadingChannels')} />}
   </div>
 }
 
@@ -398,9 +429,16 @@ function App() {
       return value.settings
     },
     clearLaneExits: async () => Number((await management<{ exits: number }>('/lane/clear', {}))?.exits) || 0,
-    request: (path, body, timeoutMs) => management(path, body, undefined, {
-      timeoutMs, acceptBusinessFailure: path === '/plugins/self-test',
-    }),
+    async request<T>(path: string, body?: unknown, timeoutMs?: number) {
+      try {
+        return await management<T>(path, body, undefined, { timeoutMs })
+      } catch (error) {
+        // 插件中心把自检业务结果和请求失败展示成两种状态。
+        const verdict = path === '/plugins/self-test' ? businessFailureResult(error) : undefined
+        if (verdict) return verdict as T
+        throw error
+      }
+    },
   }), [pageIds])
 
   useEffect(() => {
