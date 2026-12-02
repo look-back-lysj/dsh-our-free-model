@@ -105,11 +105,15 @@ test('DSH and standalone load actual isolated memory pages, save settings and re
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()) })
   page.on('response', response => { if (new URL(response.url()).pathname.endsWith('/native/pages/open') && response.ok()) void response.json().then(value => opened.push(value)); if (!response.ok()) void response.text().then(text => failures.push({ status: response.status(), text: text.slice(0, 200) })) })
   const saved = new Map()
+  const standaloneEntry = id => page.locator(`[data-native-package="${id}"] [data-native-entry]`)
+  const standaloneView = id => page.locator(`[data-native-view="${id}"]`)
   for (const kind of ['dsh', 'standalone']) {
     await page.goto(origin + (kind === 'dsh' ? '/?dsh' : '/?standalone'))
-    const panel = page.getByTestId('native-extension-pages'); await panel.getByRole('button', { name: /middleware-nowledge-mem/ }).waitFor()
+    const panel = page.getByTestId('native-extension-pages')
+    const entry = kind === 'dsh' ? id => panel.getByRole('button', { name: new RegExp(id) }) : standaloneEntry
+    await entry(packages[0]).waitFor()
     for (const id of packages) {
-      await panel.getByRole('button', { name: new RegExp(id) }).click()
+      await entry(id).click()
       const frame = page.frameLocator('iframe[title="' + id + ' / settings"]')
       await frame.locator('#save').waitFor({ state: 'visible' }); await frame.locator('#save').waitFor({ state: 'attached' })
       await page.waitForFunction(() => document.querySelector('[data-testid="native-extension-pages"] [role="status"]')?.textContent === '隔离设置页已连接。')
@@ -145,7 +149,8 @@ test('DSH and standalone load actual isolated memory pages, save settings and re
       assert.ok(!source.includes(current.token)); assert.ok(!(await frame.locator('body').evaluate(() => document.documentElement.outerHTML)).includes(current.token))
       saved.set(id, value)
       const closed = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/native/pages/close'))
-      await panel.getByRole('button', { name: '关闭设置页', exact: true }).click(); await page.locator('iframe').waitFor({ state: 'detached' }); assert.equal((await closed).status(), 200)
+      const controls = kind === 'dsh' ? panel : standaloneView(id)
+      await controls.getByRole('button', { name: '关闭设置页', exact: true }).click(); await page.locator('iframe').waitFor({ state: 'detached' }); assert.equal((await closed).status(), 200)
       const expiredResource = await fetch(origin + source, { headers: { origin: 'null' } }); assert.notEqual(expiredResource.status, 200)
     }
   }
@@ -164,10 +169,9 @@ test('DSH and standalone load actual isolated memory pages, save settings and re
   // Browser deadline expiry removes the frame, revokes the host view, and asks
   // for an explicit reopen; it never auto-submits an edited form.
   await page.clock.install()
-  const panel = page.getByTestId('native-extension-pages')
-  await panel.getByRole('button', { name: /middleware-nowledge-mem/ }).click()
+  await standaloneEntry(packages[0]).click()
   await page.frameLocator('iframe').locator('#save').waitFor()
   await page.clock.fastForward(61000)
-  await panel.getByText('本次编辑授权已过期，请重新打开设置页。未保存的内容不会自动提交。', { exact: true }).waitFor()
+  await standaloneView(packages[0]).getByText('本次编辑授权已过期，请重新打开设置页。未保存的内容不会自动提交。', { exact: true }).waitFor()
   assert.equal(await page.locator('iframe').count(), 0)
 })

@@ -22,3 +22,14 @@ export interface NativeSession extends NativeScope {
   transactionId: string; nonce: string; state: string; expiresAt: number; callbackUri?: string; accountRef?: NativeAccountRef; error?: NativeError
 }
 export interface NativePresentation { url?: string; userCode?: string; message?: string; inputSchema?: NativeSchema; pollIntervalMs?: number }
+
+export interface NativeImportSelection { selection: string; expiresAt: number }
+export interface NativeHostStatus {
+  packages: { id: string; version?: string; state?: string }[]
+  packagesManager?: { enabled?: boolean; packages?: { id: string; version?: string; enabled?: boolean }[] }
+}
+export interface NativeExtensionPage {
+  packageId: string; id: string; kind: 'pages' | 'panels'
+  descriptor: { title: string; entry: string }
+}
+export interface NativePageView { viewId: string; token: string }
