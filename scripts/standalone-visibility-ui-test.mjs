@@ -90,6 +90,15 @@ const imports = {
   './components/dialog': { Dialog: component('dialog') },
   './i18n.mjs': { t: translate, getLocale: () => 'en', numLocale, providerText },
   './models-data.mjs': { filterModels },
+  // This fixture renders without a browser or animations.
+  './motion/hooks': {
+    motionEnabled: () => false,
+    useDetailIdentityMotion: () => () => {},
+    afterMotion(_node, settle) {
+      const pending = setImmediate(settle)
+      return () => clearImmediate(pending)
+    },
+  },
   './visibility-data.mjs': { visibilityCopy },
   './models.css': {},
 }
