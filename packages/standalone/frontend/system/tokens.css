@@ -266,3 +266,8 @@
 :root:has(#ofm-titlebar) { --shell-top: var(--desktop-titlebar); }
 @media (min-width: 720px) { :root { --page-gutter: var(--s-5); --scroll-top-padding: var(--s-8); } }
 @media (min-width: 1200px) { :root { --page-gutter: var(--s-6); } }
+
+:root {
+  --detail-list-max: 400px;
+  --detail-side-max: var(--status-max);
+}

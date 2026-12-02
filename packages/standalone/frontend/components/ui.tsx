@@ -3,7 +3,7 @@ import { Slot } from '@radix-ui/react-slot'
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { AlertCircle, Check, ChevronDown, CloudOff, Info, LockKeyhole, PackageOpen, ServerOff, WifiOff, X } from 'lucide-react'
-import { t } from '../i18n.mjs'
+import { numLocale, t } from '../i18n.mjs'
 
 export const cn = (...values: ClassValue[]) => twMerge(clsx(values))
 
@@ -62,8 +62,8 @@ export function Status({ tone = 'neutral', children }: { tone?: Tone; children: 
 }
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
-  function Input({ className, invalid, 'aria-invalid': ariaInvalid, ...props }, ref) {
-    return <input {...props} ref={ref} aria-invalid={invalid ?? ariaInvalid} className={cn('ui-input', className)} />
+  function Input({ className, type = 'text', invalid, 'aria-invalid': ariaInvalid, ...props }, ref) {
+    return <input {...props} ref={ref} type={type} aria-invalid={invalid ?? ariaInvalid} className={cn('ui-input', className)} />
   })
 
 export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
@@ -88,6 +88,31 @@ export function Field({ id, label, help, error, errorId, describedBy, children }
     {help && <p id={helpId}>{help}</p>}
     {error && <p id={messageId} className="ui-field-error">{error}</p>}
   </div>
+}
+
+export function FieldGroup({ label, description, disabled, children, className }: {
+  label: React.ReactNode; description?: React.ReactNode; disabled?: boolean
+  children: React.ReactNode; className?: string
+}) {
+  const descriptionId = React.useId()
+  return <fieldset disabled={disabled} aria-describedby={description ? descriptionId : undefined}
+    className={cn('ui-field-group', className)}>
+    <legend>{label}</legend>
+    {description && <div id={descriptionId} className="ui-field-group-description">{description}</div>}
+    {children}
+  </fieldset>
+}
+
+export function ListDetailRow({ itemId, title, onSelect, selected = false, summary, meta, status, className }: {
+  itemId: string; title: string; onSelect(id: string): void; selected?: boolean
+  summary?: React.ReactNode; meta?: React.ReactNode; status?: React.ReactNode; className?: string
+}) {
+  return <Button variant="ghost" className={cn('ui-list-detail-row', className)} data-detail-source={itemId}
+    aria-expanded={selected} onClick={() => onSelect(itemId)}>
+    <span className="ui-list-detail-row-copy"><strong>{title}</strong>{summary && <span>{summary}</span>}</span>
+    {meta && <span className="ui-list-detail-row-meta">{meta}</span>}
+    {status && <span className="ui-list-detail-row-status">{status}</span>}
+  </Button>
 }
 
 export function Spinner({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) {
@@ -302,5 +327,50 @@ export function ProgressState({ title, detail, value, className, label = title }
     <span className="ui-progress-track" aria-hidden="true">
       {percent !== undefined && <span className="ui-progress-fill" style={{ transform: `scaleX(${percent / 100})` }} />}
     </span>
+  </div>
+}
+
+const slotLabels = {
+  loading: 'ui.loadingPage', empty: 's2.state.empty', error: 'atlas.pageFailed',
+  permission: 'atlas.permission', offline: 'atlas.state.offline',
+  update: 's2.state.update', disabled: 's2.state.disabled',
+} as const
+
+type StateSlotProps = { scope?: 'page' | 'section' | 'row'; title?: string; detail?: React.ReactNode
+  actions?: React.ReactNode; announce?: boolean; className?: string } & (
+    | { kind: 'permission'; status?: 401 | 403 }
+    | { kind: 'offline'; lastSuccessAt?: string | number | null }
+    | { kind: 'update'; value?: number }
+    | { kind: 'loading' | 'empty' | 'error' | 'disabled' }
+  )
+
+export function StateSlot(props: StateSlotProps) {
+  const { kind, scope = 'section', detail, actions, announce = true, className } = props
+  const status = kind === 'permission' ? props.status : undefined
+  const title = props.title ?? t(status === 401 ? 'err.sessionExpired' : slotLabels[kind])
+  const wrapper = { className: cn('ui-state-slot', className), 'data-state': kind, 'data-scope': scope }
+  if (kind !== 'offline' && kind !== 'update' && kind !== 'disabled' && scope !== 'row') {
+    return <div {...wrapper} data-status={status}>
+      <PageState kind={kind} title={title} detail={detail} actions={actions} announce={announce}
+        heading={scope === 'page' ? 'h1' : 'h2'} layout={scope === 'page' ? 'group' : 'inset'} />
+    </div>
+  }
+
+  const role = announce ? (kind === 'error' || kind === 'permission' ? 'alert' : 'status') : undefined
+  const tone = kind === 'error' ? 'error' : kind === 'permission' || kind === 'offline' ? 'warning' : 'neutral'
+  const stamp = kind === 'offline' && props.lastSuccessAt != null ? new Date(props.lastSuccessAt) : null
+  const lastSuccess = stamp && Number.isFinite(stamp.getTime()) ? stamp : null
+  return <div {...wrapper} data-status={status}>
+    <InlineNotice tone={tone} actions={actions}>
+      <div role={role} aria-atomic={role ? true : undefined}>
+        {kind === 'update' ? <ProgressState title={title} value={props.value} /> : <strong>{title}</strong>}
+        {detail && <div>{detail}</div>}
+        {kind === 'offline' && <div>{t('s2.state.lastSuccess')}{' '}
+          {lastSuccess ? <time dateTime={lastSuccess.toISOString()}>
+            {lastSuccess.toLocaleString(numLocale(), { dateStyle: 'medium', timeStyle: 'short' })}
+          </time> : t('s2.state.lastSuccessUnknown')}
+        </div>}
+      </div>
+    </InlineNotice>
   </div>
 }

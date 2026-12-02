@@ -4,13 +4,12 @@ import type { MouseEvent, ReactNode } from 'react'
 import { AppShell } from './components/shell'
 import type { ServiceState } from './components/shell'
 import { AccessLayout, LoadingScreen, LoginScreen } from './components/access'
-import { Button, InlineNotice, LiveRegion, PageState, Toast } from './components/ui'
+import { Button, InlineNotice, LiveRegion, PageState, StateSlot, Toast } from './components/ui'
 import { Overview } from './components/overview'
 import { Connection } from './connection'
 import { t, numLocale } from './i18n.mjs'
 import { Agents } from './agents'
 import { Providers } from './providers'
-import { NativeAccounts } from './native'
 import { Library } from './library'
 import { Routing } from './routing'
 import { Workspace } from './workspace'
@@ -71,19 +70,37 @@ function connectionFailure(error: unknown): Unavailable {
 }
 
 function BrokenPage({ title, detail, retry }: { title: string; detail: string; retry(): void }) {
-  return <PageState kind="error" title={title} detail={detail} actions={<Button onClick={retry}>{t('action.retry')}</Button>} />
+  return <StateSlot scope="page" kind="error" title={title} detail={detail} actions={<Button onClick={retry}>{t('action.retry')}</Button>} />
+}
+
+function useRouteModule<T>(load: () => Promise<T>) {
+  const [module, setModule] = useState<T>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void load().then(value => { if (alive) setModule(() => value) }, () => { if (alive) setFailed(true) })
+    return () => { alive = false }
+  }, [load])
+  return { module, failed }
+}
+
+const loadNative = () => import('./native')
+const loadChannels = () => import('./channels.mjs')
+
+function NativeMount({ host }: { host: Host }) {
+  const { module, failed } = useRouteModule(loadNative)
+  useLayoutEffect(() => {
+    if ((module || failed) && document.activeElement === document.body) focusPageHeading()
+  }, [module, failed])
+  if (failed) return <BrokenPage title={t('atlas.pageFailed')} detail={t('atlas.pageFailedDetail')} retry={() => location.reload()} />
+  if (!module) return <StateSlot scope="page" kind="loading" title={t('ui.loadingPage')} />
+  return <module.NativeAccounts host={host} />
 }
 
 function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Summary & { reload(): void } }) {
-  const [module, setModule] = useState<typeof import('./channels.mjs')>()
-  const [failed, setFailed] = useState(false)
+  const { module, failed } = useRouteModule(loadChannels)
   const summaryRef = useRef(summary)
   summaryRef.current = summary
-  useEffect(() => {
-    let alive = true
-    void import('./channels.mjs').then(value => { if (alive) setModule(value) }, () => { if (alive) setFailed(true) })
-    return () => { alive = false }
-  }, [])
   useEffect(() => {
     if (!module) return
     module.show(kind, summaryRef.current)
@@ -91,7 +108,7 @@ function ChannelMount({ kind, summary }: { kind: 'channels' | 'eac'; summary: Su
   }, [module, kind])
   if (failed) return <BrokenPage title={t('atlas.pageFailed')} detail={t('atlas.pageFailedDetail')} retry={() => location.reload()} />
   return <div id="channel-root" className="ofm_root">
-    {!module && <PageState kind="loading" title={t('ui.loadingChannels')} />}
+    {!module && <StateSlot scope="page" kind="loading" title={t('ui.loadingChannels')} />}
   </div>
 }
 
@@ -381,7 +398,9 @@ function App() {
       return value.settings
     },
     clearLaneExits: async () => Number((await management<{ exits: number }>('/lane/clear', {}))?.exits) || 0,
-    request: (path, body, timeoutMs) => management(path, body, undefined, { timeoutMs }),
+    request: (path, body, timeoutMs) => management(path, body, undefined, {
+      timeoutMs, acceptBusinessFailure: path === '/plugins/self-test',
+    }),
   }), [pageIds])
 
   useEffect(() => {
@@ -572,7 +591,7 @@ function App() {
     case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission}
       service={service} summaryReadAt={lastSync} usageReadAt={usageReadAt} checkingUsage={checkingUsage} cachedUsageNotice={cachedUsageNotice} host={host}
       onRetryUsage={retryUsage} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
-    case 'native': content = <NativeAccounts host={host} />; break
+    case 'native': content = <NativeMount host={host} />; break
     case 'plugins': content = <Plugins summary={summary} host={host} active />; break
     case 'updates': content = <DesktopUpdate />; break
     case 'routing': content = <Routing active host={host} />; break

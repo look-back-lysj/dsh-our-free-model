@@ -31,6 +31,7 @@ const routing = {
   strategies: ['fallback'],
 }
 let loggedIn = false, key = 'ofm-ui-isolated-key', summaryReads = 0, disclaimerAcknowledged = false, requestLang = '', modelTestStarted
+let rejectSettings = false
 const catalog = () => {
   const policy = settings.visibilityPolicy ?? { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
   const rows = [
@@ -71,7 +72,11 @@ try {
     if (endpoint === '/stats') return answer(buildStats({}, []))
     if (endpoint === '/disclaimer') return answer({ acknowledged: disclaimerAcknowledged })
     if (endpoint === '/disclaimer/ack') { disclaimerAcknowledged = true; return answer({ ok: true }) }
-    if (endpoint === '/settings') { Object.assign(settings, body); return answer({ settings }) }
+    if (endpoint === '/settings') {
+      if (rejectSettings) return answer({ ok: false, error: { code: 'SETTINGS_FIXTURE_REJECTED', message: 'Unfiltered fixture error' } })
+      Object.assign(settings, body)
+      return answer({ settings })
+    }
     if (endpoint === '/models/test') return new Promise(resolve => {
       modelTestStarted(async () => { await answer({ ok: true, text: 'late synthetic result', latencyMs: 1 }).catch(() => {}); resolve() })
     })
@@ -87,6 +92,8 @@ try {
     if (endpoint === '/logout') { loggedIn = false; return answer({ ok: true }) }
     if (endpoint === '/eac/status') return answer({ available: true, authorized: false, local: false, login: '' })
     if (endpoint === '/eac/pool') return answer({ inflight: 0, pool: 100, active24h: 0 })
+    if (endpoint === '/native/rpc' && body.method === 'channels.list') return answer({ channels: [] })
+    if (endpoint === '/native/status') return answer({ packages: [] })
     if (endpoint === '/channels/rpc') {
       const value = body.method === 'provider.status' ? { statuses: Object.fromEntries(body.payload.providers.map(id => [id, { accounts: { total: 0, enabled: 0 } }])) }
         : body.method === 'usage.autoCheckin' ? { autoCheckin: { enabled: false } }
@@ -162,6 +169,17 @@ try {
   assert.equal(settings.defaultMaxTokens, 8192)
   await nav('概览', '观察'); await nav('服务设置', '系统')
   assert.equal(await page.locator('#setting-defaultMaxTokens').inputValue(), '8192', '保存后的设置应在切页后保持')
+  rejectSettings = true
+  await page.locator('#setting-defaultMaxTokens').fill('4096')
+  await page.getByRole('button', { name: '保存设置', exact: true }).click()
+  const saveFailure = page.locator('.settings-save-error')
+  await saveFailure.waitFor()
+  assert.match(await saveFailure.innerText(), /操作失败.*SETTINGS_FIXTURE_REJECTED/)
+  assert.doesNotMatch(await saveFailure.innerText(), /Unfiltered fixture error/)
+  assert.equal(await page.locator('#setting-defaultMaxTokens').inputValue(), '4096', '业务拒绝仍需保留设置草稿')
+  assert.equal(settings.defaultMaxTokens, 8192)
+  rejectSettings = false
+  await page.locator('#setting-defaultMaxTokens').fill('8192')
   await nav('API 接入', '连接'); await page.getByTestId('connection-ready').waitFor()
   const focused = async locator => {
     await locator.evaluate(node => {
@@ -374,6 +392,18 @@ try {
   assert.ok(summaryReads > previousReads, '15 秒自动轮询应执行')
   assert.equal(await page.getByRole('tab', { name: '请求日志', exact: true }).getAttribute('aria-selected'), 'true', '刷新不得重置渠道子页')
   await nav('EAC 协付渠道', '连接'); await page.getByRole('heading', { name: 'EAC 协付渠道', exact: true }).waitFor()
+  let releaseNative
+  const nativeAsset = new Promise(resolve => { releaseNative = resolve })
+  await page.route('**/assets/native-*.js', async route => {
+    await nativeAsset
+    await route.continue()
+  })
+  try {
+    await nav('原生账户', '连接')
+    await page.locator('.ui-state-slot[data-state="loading"]').getByRole('heading', { name: '正在加载页面…' }).waitFor()
+  } finally { releaseNative() }
+  await page.getByTestId('native-accounts').getByRole('heading', { name: '原生账户与模型' }).waitFor()
+  assert.match(page.url(), /#\/native$/)
   await nav('API 接入', '连接')
   const imageDir = process.env.OFM_UI_SCREENSHOT_DIR
   if (imageDir) fs.mkdirSync(imageDir, { recursive: true })

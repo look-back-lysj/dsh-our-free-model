@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createManagement } from '../packages/standalone/management.mjs'
 import { DICT, getLocale, t } from '../packages/standalone/frontend/i18n.mjs'
 import { SPONSOR_DAY_KEY, sponsorLocalDay } from '../src/sponsor.js'
@@ -13,7 +15,7 @@ assert.deepEqual(Object.keys(DICT.zh).sort(), Object.keys(DICT.en).sort())
 for (const [key, value] of Object.entries(DICT.zh)) {
   assert.ok(value.trim(), `中文词条缺失：${key}`)
   const slots = text => [...new Set(text.match(/\{\w+\}/g))].sort()
-  if (/^(atlas\.(?:reconnect|connectionTimeout|statsRetrying|pluginReady)|upd\.)/.test(key)) {
+  if (/^(atlas\.(?:reconnect|connectionTimeout|statsRetrying|pluginReady)|upd\.|s2\.|native\.)/.test(key)) {
     assert.deepEqual(slots(value), slots(DICT.en[key]), key)
   }
 }
@@ -126,9 +128,192 @@ async function assertLayout(page, container) {
   assert.deepEqual(boxes.filter(box => box.width + coordinateEpsilon < 40 || box.height + coordinateEpsilon < 40), [])
 }
 
+async function sharedDetailFixture() {
+  // 使用真实共用组件和制品样式，页面数据只在隔离浏览器测试内提供。
+  const { outputFiles } = await require('esbuild').build({
+    stdin: {
+      loader: 'tsx', resolveDir: fileURLToPath(new URL('../packages/standalone/frontend/', import.meta.url)),
+      contents: `
+        import { useState } from 'react'
+        import { createRoot } from 'react-dom/client'
+        import { Badge, Button, Field, FieldGroup, Input, ListDetailRow, PageHeader, StateSlot } from './components/ui'
+        import { Dialog } from './components/dialog'
+        import { ListDetailLayout } from './components/workbench-dialog'
+        import { management } from './management'
+        window.readSelfTestForFixture = retrieveFailure => management('/plugins/self-test', { id: 'local-fixture' }, undefined,
+          { acceptBusinessFailure: retrieveFailure })
+        const rows = Array.from({length: 9}, (_, index) => ({ id: 'local["id"]/' + index, name: '账户 ' + (index + 1) }))
+        function Detail() {
+          const [draft, setDraft] = useState('')
+          const [confirm, setConfirm] = useState(false)
+          return <>
+            <FieldGroup label="账户设置" description="可在本机修改">
+              <Field label="账户备注">{props => <Input {...props} value={draft} onChange={event => setDraft(event.target.value)} />}</Field>
+            </FieldGroup>
+            <Button onClick={() => setConfirm(true)}>查看确认</Button>
+            <Dialog open={confirm} onClose={() => setConfirm(false)} title="操作确认">请核对当前账号。</Dialog>
+          </>
+        }
+        function Fixture() {
+          const [id, select] = useState(null)
+          const [failed, setFailed] = useState(true)
+          const account = rows.find(row => row.id === id)
+          return <main className="page">
+            <PageHeader title="连接账户" description="查看本机账户和恢复动作" />
+            <ListDetailLayout list={rows.map(row => <ListDetailRow key={row.id} itemId={row.id} title={row.name}
+              summary="本机原生账户" status={<Badge tone="success">已就绪</Badge>} selected={row.id === id} onSelect={select} />)}
+              detail={account ? { id, title: account.name, content: <Detail /> } : null} onClose={() => select(null)} />
+            <section className="status-examples">
+              <StateSlot kind="loading" scope="row" title="正在读取账户" />
+              <StateSlot kind="empty" scope="row" title="没有匹配的账户" />
+              <div style={{ minHeight: 'var(--s-8)' }}>{failed && <StateSlot kind="error" scope="row" title="读取当前账户失败"
+                actions={<Button variant="outline" onClick={() => setFailed(false)}>重试此账户</Button>} />}</div>
+              <StateSlot kind="permission" scope="row" status={401} />
+              <StateSlot kind="permission" scope="row" status={403} />
+              <StateSlot kind="offline" scope="row" lastSuccessAt="2026-12-02T03:00:00.000Z" />
+              <StateSlot kind="offline" scope="row" lastSuccessAt={null} />
+              <StateSlot kind="update" scope="row" title="正在校验安装包" value={25} />
+              <StateSlot kind="disabled" scope="row" detail="当前宿主未启用此能力。" />
+            </section>
+          </main>
+        }
+        createRoot(document.querySelector('#root')).render(<Fixture />)
+      `,
+    },
+    jsx: 'automatic', platform: 'browser', target: 'es2022', bundle: true, write: false,
+    define: { 'process.env.NODE_ENV': '"production"' },
+  })
+  return outputFiles[0].text
+}
+
+async function verifySharedDetail(page) {
+  await page.route('**/s2-i-components', route => route.fulfill({ contentType: 'text/html', body: `
+    <!doctype html><html lang="zh-CN" data-theme="dark"><meta charset="utf-8">
+    <link rel="stylesheet" href="/assets/app.css"><style>
+      .ui-list-detail-list { max-block-size: 320px; overflow: auto; padding: 4px; }
+      .status-examples { display: grid; gap: 8px; margin-block-start: 24px; }
+    </style><div id="root"></div></html>` }))
+  await page.goto(origin + '/s2-i-components')
+  await page.addScriptTag({ content: await sharedDetailFixture() })
+  const layout = page.locator('.ui-list-detail')
+  const list = layout.locator('.ui-list-detail-list')
+  const source = list.getByRole('button', { name: /^账户 6 / })
+  const detail = layout.locator('dialog.ui-detail-dialog')
+  await list.evaluate(node => { node.scrollTop = 180 })
+  await source.click()
+  await detail.waitFor()
+  assert.equal(await detail.evaluate(node => node.matches(':modal')), false)
+  assert.ok((await list.boundingBox()).x + (await list.boundingBox()).width < (await detail.boundingBox()).x)
+  const draft = detail.getByRole('textbox', { name: '账户备注' })
+  assert.equal(await draft.getAttribute('type'), 'text')
+  assert.ok(await draft.evaluate(node => parseFloat(getComputedStyle(node).borderTopWidth) >= 1))
+  await draft.fill('保留本机草稿')
+  await draft.focus()
+
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await layout.locator('dialog.ui-detail-dialog:modal').waitFor()
+  await focusIs(page, draft)
+  assert.equal(await page.locator('html.atlas-scroll-locked').count(), 1)
+  const close = detail.getByRole('button', { name: '关闭', exact: true })
+  const confirm = detail.getByRole('button', { name: '查看确认' })
+  await close.focus()
+  await page.keyboard.press('Shift+Tab')
+  await focusIs(page, confirm)
+  await page.keyboard.press('Tab')
+  await focusIs(page, close)
+  await confirm.click()
+  const confirmation = page.getByRole('dialog', { name: '操作确认' })
+  await confirmation.waitFor()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await list.waitFor({ state: 'hidden' })
+  await focusIs(page, confirmation.getByRole('heading'))
+  await page.keyboard.press('Escape')
+  await confirmation.waitFor({ state: 'hidden' })
+  await layout.locator('dialog.ui-detail-dialog[open]:not(:modal)').waitFor()
+  assert.equal(await draft.inputValue(), '保留本机草稿')
+  assert.equal(await page.locator('html.atlas-scroll-locked').count(), 0)
+  await assertLayout(page, detail)
+
+  await page.setViewportSize({ width: 320, height: 740 })
+  await assertLayout(page, detail)
+  await detail.getByRole('button', { name: '返回列表' }).click()
+  await focusIs(page, source)
+  await page.waitForFunction(() => {
+    const rect = document.activeElement.getBoundingClientRect()
+    const listRect = document.querySelector('.ui-list-detail-list').getBoundingClientRect()
+    return rect.top - 4 >= listRect.top && rect.bottom + 4 <= Math.min(innerHeight, listRect.bottom)
+  })
+  const scroll = await list.evaluate(node => node.scrollTop)
+  await source.press('Enter')
+  await detail.waitFor()
+  await page.keyboard.press('Escape')
+  await focusIs(page, source)
+  assert.equal(await list.evaluate(node => node.scrollTop), scroll)
+
+  const statuses = page.locator('.status-examples')
+  await statuses.getByText('管理会话已失效，请重新登录', { exact: true }).waitFor()
+  await statuses.getByText('需要所有者权限', { exact: true }).waitFor()
+  assert.equal(await statuses.locator('time').getAttribute('datetime'), '2026-12-02T03:00:00.000Z')
+  await statuses.getByText('时间未知', { exact: false }).waitFor()
+  assert.equal(await statuses.getByRole('progressbar').getAttribute('value'), '25')
+  const screenshotDir = process.env.OFM_S2_I_SCREENSHOT_DIR
+  if (screenshotDir) {
+    fs.mkdirSync(screenshotDir, { recursive: true })
+    await statuses.screenshot({ path: path.join(screenshotDir, 'status-cards.png'), animations: 'disabled' })
+  }
+  const next = statuses.locator('[data-status="401"]')
+  await next.scrollIntoViewIfNeeded()
+  const before = await next.evaluate(node => node.offsetTop)
+  await statuses.getByRole('button', { name: '重试此账户' }).click()
+  assert.equal(await next.evaluate(node => node.offsetTop), before)
+
+  let selfTestStatus = 200
+  await page.route('**/api/management/plugins/self-test', route => route.fulfill({
+    status: selfTestStatus, json: { ok: false, message: 'Unconfigured test fixture' },
+  }))
+  const runSelfTest = retrieveFailure => page.evaluate(async choice => {
+    try { return await window.readSelfTestForFixture(choice) }
+    catch (error) { return error.status }
+  }, retrieveFailure)
+  assert.equal(await runSelfTest(false), 200)
+  assert.deepEqual(await runSelfTest(true), { ok: false, message: 'Unconfigured test fixture' })
+  selfTestStatus = 403
+  assert.equal(await runSelfTest(true), 403)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await source.click()
+  await layout.locator('dialog.ui-detail-dialog:modal').waitFor()
+  assert.equal(await detail.evaluate(node => node.getAnimations().length), 0)
+  await page.keyboard.press('Escape')
+  await focusIs(page, source)
+
+  if (screenshotDir) {
+    const glyphs = []
+    for (const [width, height] of [[1440, 900], [1024, 768], [390, 844], [320, 740]]) {
+      await page.setViewportSize({ width, height })
+      await source.click()
+      await detail.waitFor()
+      await assertLayout(page, detail)
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(value => { document.documentElement.dataset.theme = value }, theme)
+        const file = `detail-${width}-${theme}.png`
+        await page.screenshot({ path: path.join(screenshotDir, file), animations: 'disabled' })
+        glyphs.push({ file, bounds: await detail.getByRole('heading', { name: '账户 6' }).boundingBox() })
+      }
+      await page.keyboard.press('Escape')
+      await focusIs(page, source)
+    }
+    fs.writeFileSync(path.join(screenshotDir, 'glyph-bounds.json'), JSON.stringify(glyphs, null, 2) + '\n')
+  }
+}
+
 try {
   browser = await chromium.launch({ headless: true })
   console.log(`Chromium ${browser.version()}，Playwright 浏览器断言开始`)
+  await scenario({}, verifySharedDetail)
+  console.log('ok  S2 列表详情保留草稿、双向绕焦、跨屏返焦、七态与局部重试')
   for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
     await scenario({ viewport: { width, height } }, async page => {
       await page.goto(origin)

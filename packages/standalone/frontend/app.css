@@ -66,3 +66,98 @@
 }
 .atlas-partial-notice > .ui-inline-message { flex-basis: min(var(--form-measure), 50%); }
 .app-shell[data-page="settings"] .page { padding-block-end: 0; }
+
+.ui-list-detail, .ui-list-detail-list, .ui-list-detail-content { min-inline-size: 0; }
+.ui-list-detail-list[hidden] { display: none; }
+.ui-list-detail[data-layout="desktop"][data-has-detail] {
+  display: grid;
+  grid-template-columns: minmax(0, min(42%, var(--detail-list-max))) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-5);
+}
+.ui-list-detail-row.ui-button {
+  display: flex;
+  inline-size: 100%;
+  border-block-end-color: var(--line-1);
+  padding-inline: var(--s-3);
+  text-align: start;
+}
+.ui-list-detail-row > .ui-button-content {
+  inline-size: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: var(--s-3);
+}
+.ui-list-detail-row-copy { display: grid; flex: 1 1 55%; min-inline-size: 0; }
+.ui-list-detail-row-copy > strong { color: var(--fg-0); font: var(--type-h3); }
+.ui-list-detail-row-copy > span, .ui-list-detail-row-meta {
+  color: var(--fg-2);
+  font: var(--type-compact);
+  overflow-wrap: anywhere;
+}
+.ui-list-detail-row-meta { font-variant-numeric: tabular-nums; }
+.ui-list-detail-row-status { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
+.ui-list-detail-row.ui-button[aria-expanded="true"] { background: var(--selected-neutral); }
+
+/* Windows 下将静止文字合成到独立层，收住中性色文字的彩色边缘。 */
+.ui-page-header > div:first-child,
+.ui-list-detail-row-copy,
+.ui-list-detail-row-meta,
+.ui-detail-dialog .atlas-modal-heading h2,
+.ui-detail-dialog .ui-button-content,
+.ui-state-slot .ui-inline-message,
+.ui-field-group legend,
+.ui-field-group-description,
+.ui-field-group .ui-field :is(label, input, select, textarea) {
+  font-synthesis: none;
+  transform: translateZ(0);
+}
+
+.atlas-modal.ui-detail-dialog { max-inline-size: var(--detail-side-max); }
+.ui-detail-dialog[data-detail-presentation="inline"] {
+  position: static;
+  max-block-size: none;
+  max-inline-size: none;
+  inline-size: 100%;
+  block-size: auto;
+  overflow: visible;
+  margin: 0;
+  box-shadow: none;
+  transition: opacity var(--dur-2) var(--ease-settle), transform var(--dur-2) var(--ease-settle);
+}
+.ui-list-detail-content { padding: var(--s-4) var(--s-5) var(--s-5); overflow-wrap: anywhere; }
+.ui-detail-dialog .atlas-modal-heading h2 { min-inline-size: 0; font: var(--type-h2); }
+.ui-list-detail[data-layout="compact"] .ui-detail-dialog[data-detail-presentation="inline"] .atlas-modal-surface {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.ui-list-detail[data-layout="compact"] .ui-detail-dialog[data-detail-presentation="inline"] .atlas-modal-heading {
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  padding-inline: 0;
+}
+@media (max-width: 719px) {
+  .ui-list-detail-content { padding-inline: var(--s-4); }
+  .ui-detail-dialog[data-detail-presentation="inline"] .ui-list-detail-content { padding-inline: 0; }
+}
+
+.ui-state-slot { min-inline-size: 0; }
+.ui-state-slot .ui-inline-message strong { color: var(--fg-0); font: var(--type-h3); }
+.ui-state-slot .ui-inline-message time { font-variant-numeric: tabular-nums; }
+.ui-state-slot[data-scope="row"] .ui-inline-notice {
+  min-block-size: var(--target);
+  margin: 0;
+  padding-block: var(--s-2);
+}
+.ui-state-slot[data-state="update"] .ui-inline-message { flex-basis: min(var(--form-measure), 50%); }
+.ui-field-group {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--s-4);
+  margin: 0;
+  padding: var(--s-3) 0 0;
+  border: 0;
+}
+.ui-field-group legend { padding: 0; color: var(--fg-0); font: var(--type-h3); }
+.ui-field-group-description { color: var(--fg-2); font: var(--type-compact); overflow-wrap: anywhere; }

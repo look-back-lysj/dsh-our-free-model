@@ -11,11 +11,12 @@ type DialogProps = {
   busy?: boolean; className?: string; id?: string; drawer?: boolean; detail?: boolean
   blockEscape?(): boolean; restoreFocus?: () => HTMLElement | null
   closeLabel?: string; footer?: ReactNode
+  detailLayout?: 'desktop' | 'tablet' | 'compact'
 }
 
 const tabStops = 'a[href], button, input, textarea, select, summary, iframe, [contenteditable], [tabindex]'
 
-function visible(element: HTMLElement | null | undefined): element is HTMLElement {
+export function visibleFocusTarget(element: HTMLElement | null | undefined): element is HTMLElement {
   return !!element?.isConnected && !element.matches(':disabled')
     && !element.closest('[inert], dialog:not([open])')
     && (element.checkVisibility?.({ visibilityProperty: true }) ?? (
@@ -24,26 +25,28 @@ function visible(element: HTMLElement | null | undefined): element is HTMLElemen
 }
 
 function syncScrollLock() {
-  document.documentElement.classList.toggle('atlas-scroll-locked', Boolean(document.querySelector('.atlas-modal[open]')))
+  document.documentElement.classList.toggle('atlas-scroll-locked', Boolean(document.querySelector('.atlas-modal:modal')))
 }
 
-function revealSource(source: HTMLElement) {
+export function revealFocusTarget(source: HTMLElement, list?: HTMLElement) {
   const rect = source.getBoundingClientRect()
   const pageTop = document.querySelector('.atlas-topbar')?.getBoundingClientRect().bottom ?? 0
   const top = source.closest('.atlas-topbar, .atlas-rail, .atlas-context') ? 0 : pageTop
+  const bounds = list?.getBoundingClientRect()
   const inset = 4 // 焦点边框与边距各 2px。
-  if (rect.top - inset < top || rect.bottom + inset > window.innerHeight) {
+  if (rect.top - inset < Math.max(top, bounds?.top ?? 0) || rect.bottom + inset > Math.min(window.innerHeight, bounds?.bottom ?? Infinity)) {
     source.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
   }
 }
 
-export function Dialog({ open, onClose, title, children, busy, className, id, drawer, detail, blockEscape, restoreFocus, closeLabel, footer }: DialogProps) {
+export function Dialog({ open, onClose, title, children, busy, className, id, drawer, detail, blockEscape, restoreFocus, closeLabel, footer, detailLayout }: DialogProps) {
   const headingId = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const origin = useRef<{ element: HTMLElement | null; width: number } | null>(null)
   const pointerOutside = useRef(false)
   const focusFallback = useRef(restoreFocus)
   focusFallback.current = restoreFocus
+  const inline = detailLayout === 'desktop' || detailLayout === 'compact'
   useOverlayViewport(ref, open && !drawer)
 
   function close(node: HTMLDialogElement) {
@@ -53,57 +56,103 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
     pointerOutside.current = false
     node.close()
     syncScrollLock()
+    if (detailLayout) return
 
     const active = document.activeElement
     const resized = previous?.width !== window.innerWidth
     if (previous?.element && previous.element === active) {
-      if (resized) revealSource(previous.element)
+      if (resized) revealFocusTarget(previous.element)
       return
     }
     const activeDialog = active?.closest('dialog[open]')
     if (activeDialog && !activeDialog.contains(previous?.element ?? null)) return
-    const source = visible(previous?.element) ? previous.element : focusFallback.current?.()
-    if (!visible(source)) return
+    const source = visibleFocusTarget(previous?.element) ? previous.element : focusFallback.current?.()
+    if (!visibleFocusTarget(source)) return
     source.focus({ preventScroll: true })
-    if (resized && document.activeElement === source) revealSource(source)
+    if (resized && document.activeElement === source) revealFocusTarget(source)
   }
 
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    if (open && !node.open) {
-      const active = document.activeElement
-      const source = active instanceof HTMLElement && active !== document.body && !active.closest('[inert], dialog:not([open])')
-        ? active : focusFallback.current?.() ?? null
-      origin.current = { element: source, width: window.innerWidth }
-      if (source) {
-        const sourceId = source.id || (source.dataset.atlasFocusSource ??= headingId)
-        node.dataset.focusSource = sourceId
-      } else delete node.dataset.focusSource
-      const preferred = node.querySelector<HTMLElement>('[data-dialog-focus]')
-        ?? node.querySelector<HTMLElement>('[data-initial-focus]')
-      if (preferred && !preferred.autofocus) preferred.autofocus = true
-      document.documentElement.classList.add('atlas-scroll-locked')
-      node.showModal()
-      if (preferred && document.activeElement !== preferred) preferred.focus({ preventScroll: true })
-    } else if (!open) {
+    if (!open) {
       // 同步退出原生模态，视觉退场仍可在原节点上反向。
       close(node)
+      return
     }
-  }, [open])
+    const syncPresentation = () => {
+      const active = document.activeElement
+      const activeModal = detailLayout ? active?.closest('dialog:modal') : null
+      // 详情内的确认框仍在最上层时，等其退出后再切换详情形态。
+      if (activeModal && activeModal !== node) return
+      const switchPresentation = !node.open || node.matches(':modal') === inline
+      const focusedInside = active instanceof HTMLElement && node.contains(active) ? active : null
+      if (!switchPresentation && (detailLayout !== 'compact' || focusedInside)) return
+      if (node.open && switchPresentation) {
+        node.close()
+        pointerOutside.current = false
+      }
+      if (!detailLayout) {
+        const source = active instanceof HTMLElement && active !== document.body && !active.closest('[inert], dialog:not([open])')
+          ? active : focusFallback.current?.() ?? null
+        origin.current = { element: source, width: window.innerWidth }
+        if (source) {
+          const sourceId = source.id || (source.dataset.atlasFocusSource ??= headingId)
+          node.dataset.focusSource = sourceId
+        } else delete node.dataset.focusSource
+      }
+      const preferred = node.querySelector<HTMLElement>('[data-dialog-focus]')
+        ?? node.querySelector<HTMLElement>('[data-initial-focus]')
+      if (!detailLayout && preferred && !preferred.autofocus) preferred.autofocus = true
+      if (switchPresentation) {
+        if (inline) node.show()
+        else {
+          document.documentElement.classList.add('atlas-scroll-locked')
+          node.showModal()
+        }
+        if (detailLayout) {
+          node.dataset.detailPresentation = inline ? 'inline' : 'modal'
+          syncScrollLock()
+        }
+      }
+      const focus = visibleFocusTarget(focusedInside) ? focusedInside : preferred
+      if (focus && document.activeElement !== focus) focus.focus({ preventScroll: true })
+      if (inline && focus) revealFocusTarget(focus)
+    }
+    syncPresentation()
+    if (!detailLayout) return
+    function afterOtherDialog(event: Event) {
+      if (event.target !== node && event.target instanceof HTMLDialogElement) syncPresentation()
+    }
+    document.addEventListener('close', afterOtherDialog, true)
+    return () => document.removeEventListener('close', afterOtherDialog, true)
+  }, [open, inline, detailLayout])
 
   useLayoutEffect(() => {
     const node = ref.current
     return () => { if (node) close(node) }
   }, [])
 
-  return createPortal(<dialog ref={ref} id={id} aria-labelledby={headingId} aria-busy={busy || undefined} inert={!open}
+  const dialog = <dialog ref={ref} id={id} aria-labelledby={headingId} aria-busy={busy || undefined} inert={!open}
     className={cn('atlas-modal', drawer && 'atlas-drawer', detail && 'atlas-detail-sheet', className)}
-    onCancel={event => { event.preventDefault(); if (!busy && !blockEscape?.()) onClose() }}
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return
+      event.preventDefault()
+      if (!busy && !blockEscape?.()) onClose()
+    }}
     onKeyDown={event => {
-      if (event.key !== 'Tab' || !event.currentTarget.contains(event.target as Node)) return
+      if (!event.currentTarget.contains(event.target as Node)) return
+      if (!event.currentTarget.matches(':modal')) {
+        if (detailLayout && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          if (!busy && !blockEscape?.()) onClose()
+        }
+        return
+      }
+      if (event.key !== 'Tab') return
       const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(tabStops)]
-        .filter(item => item.tabIndex >= 0 && visible(item))
+        .filter(item => item.tabIndex >= 0 && visibleFocusTarget(item))
       const first = stops[0], last = stops.at(-1)
       if (!first || !last) { event.preventDefault(); return }
       const active = document.activeElement
@@ -113,7 +162,7 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
         next.focus()
       }
     }}
-    onPointerDown={event => { pointerOutside.current = event.target === event.currentTarget }}
+    onPointerDown={event => { pointerOutside.current = event.target === event.currentTarget && event.currentTarget.matches(':modal') }}
     onPointerCancel={() => { pointerOutside.current = false }}
     onClick={event => {
       if (pointerOutside.current && event.target === event.currentTarget && !busy) onClose()
@@ -128,7 +177,8 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
       {drawer ? <div className="atlas-drawer-scroll">{children}</div> : children}
       {footer}
     </div>
-  </dialog>, document.body)
+  </dialog>
+  return detailLayout ? dialog : createPortal(dialog, document.body)
 }
 
 export function Drawer(props: Omit<DialogProps, 'drawer'>) {
