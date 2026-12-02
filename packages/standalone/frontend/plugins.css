@@ -221,9 +221,7 @@ button.plugin-tag {
   display: block;
   height: 12px;
   border-radius: var(--r-xs);
-  background: linear-gradient(100deg, var(--bg-3) 40%, var(--bg-4) 50%, var(--bg-3) 60%);
-  background-size: 200% 100%;
-  animation: m-shimmer var(--dur-skeleton) linear infinite;
+  background: var(--bg-4);
 }
 .plugin-skel i:first-child { width: 34px; height: 34px; border-radius: var(--r-sm); }
 

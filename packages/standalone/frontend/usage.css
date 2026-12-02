@@ -73,7 +73,6 @@
   background: var(--bg-2);
   font-size: 11px;
   color: var(--fg-2);
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 .usage-scope > span { display: inline-flex; align-items: center; gap: 6px; }
 .usage-scope > span + span {
@@ -117,7 +116,6 @@
 .usage-trend {
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 .usage-trend .channel-filters button {
   min-block-size: var(--target);
@@ -141,7 +139,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--fg-0);
 }
-.usage-window-total span { font-size: 11px; color: var(--fg-2); }
+.usage-window-total > span { font-size: 11px; color: var(--fg-2); }
 
 .usage-scroll-hint {
   padding: 6px 0 0;
@@ -227,7 +225,6 @@
 .usage-model-panel {
   display: flex;
   flex-direction: column;
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 
 .usage-model-filters {

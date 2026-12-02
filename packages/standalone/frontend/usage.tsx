@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleAlert, Layers3, RefreshCw, Search, RotateCcw, X } from 'lucide-react'
 import { Badge, Button, Card, Input } from './components/ui'
+import { MotionValue } from './components/motion'
 import { t, numLocale } from './i18n.mjs'
 import { usageDays, usageModels } from './usage-data.mjs'
 import type { Host, Stats, UsageModel } from './types'
@@ -10,10 +11,6 @@ const number = (value: number) => new Intl.NumberFormat(numLocale()).format(valu
 const compact = (value: number) => value >= 1e6 ? `${Number((value / 1e6).toFixed(1))}M`
   : value >= 1e3 ? `${Number((value / 1e3).toFixed(1))}K` : number(value)
 const measured = (value?: number | null) => value != null && Number.isFinite(value) ? number(value) : '—'
-
-function MetricValue({ value, format }: { value: number; format(value: number): string }) {
-  return <>{format(value)}</>
-}
 
 export function Usage({ stats, host, active, statsStale }: { stats: Stats; host: Host; active: boolean; statsStale: boolean }) {
   const [period, setPeriod] = useState(14)
@@ -81,7 +78,7 @@ export function Usage({ stats, host, active, statsStale }: { stats: Stats; host:
     <div className="usage-metrics">{metrics.map(metric => <Card className="ov-metric" key={metric.name}>
       <div><span>{metric.name}</span><div className="ov-metric-icon"><metric.icon size={15} /></div></div>
       <strong title={number(metric.value)} data-metric={metric.name}>
-        <MetricValue value={metric.value} format={metric.name.includes('Token') ? compact : number} />
+        <MotionValue value={metric.value} label={metric.name.includes('Token') ? compact(metric.value) : number(metric.value)} />
       </strong><p>{metric.detail}</p>
     </Card>)}</div>
     <div className="usage-scope"><span>{t('use.scopeNote')}</span>
@@ -92,7 +89,7 @@ export function Usage({ stats, host, active, statsStale }: { stats: Stats; host:
         <div className="channel-filters" role="group" aria-label={t('use.rangeAria')}>{[7, 14, 30].map(count =>
           <button key={count} aria-pressed={period === count} onClick={() => setPeriod(count)}>{t.format('use.days', { n: count })}</button>)}</div>
       </div>
-      <div className="usage-window-total"><strong data-testid="usage-window-total">{number(windowTotal)}</strong><span>{t('use.windowTotal')}</span></div>
+      <div className="usage-window-total"><strong data-testid="usage-window-total"><MotionValue value={windowTotal} label={number(windowTotal)} /></strong><span>{t('use.windowTotal')}</span></div>
       <div className="usage-trend-scroll"><div className="usage-trend-chart" style={{ '--usage-period': period } as React.CSSProperties}
         role="img" aria-label={t.format('use.trendAria', { n: period, days: days.map(day => `${day.day} ${number(day.total)}`).join('；') })}>
         {days.map(day => <div className="usage-day" key={day.day} tabIndex={0} title={t.format('use.dayTitle', { day: day.day, tokens: number(day.total) })}

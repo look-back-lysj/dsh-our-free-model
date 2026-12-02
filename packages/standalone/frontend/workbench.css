@@ -136,10 +136,7 @@
 .lib-profile + .lib-profile,
 .rt-group + .rt-group { border-top: 1px solid var(--line-1); }
 
-/* 行悬停：整行提亮 + 左侧竖条滑入 */
-/* 行本身不加动画：错峰入场由容器上的 .m-reveal 统一驱动
-   （见 motion.css）。这里如果再叠一个 m-rise，两层动画会同时跑，
-   而且 m-rise 的起始帧带 blur —— 长列表上那层模糊既费性能又难读。 */
+/* 行悬停只显示轻量标记，资源库的位移交给名单变更时的运动层。 */
 .wb-client,
 .wb-account,
 .pd-row,
@@ -575,6 +572,7 @@
   border-bottom: 1px solid var(--line-1);
 }
 .lib-tabs > button {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -585,10 +583,24 @@
   background: transparent;
   color: var(--fg-2);
   font-size: 12.5px;
+  font-weight: 560;
   cursor: pointer;
 }
+.lib-tabs > button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleX(.65);
+  transition: transform var(--motion-release-time) var(--motion-rebound), opacity var(--motion-touch-time) var(--motion-settle);
+}
 .lib-tabs > button:hover { color: var(--fg-0); }
-.lib-tabs > button[aria-selected="true"] { color: var(--fg-0); border-bottom-color: var(--fg-0); font-weight: 560; }
+.lib-tabs > button[aria-selected="true"] { color: var(--fg-0); }
+.lib-tabs > button[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
 .lib-tabs > button > span {
   font-family: var(--mono-font);
   font-size: 10px;
@@ -598,6 +610,15 @@
 }
 .lib-toolbar { margin: 14px 0 12px; }
 .lib-create { margin-left: auto; }
+
+.lib-list [data-motion-state]:not([data-motion-state="ready"]) {
+  display: grid;
+  align-content: center;
+  min-block-size: 150px;
+}
+.lib-list .wb-empty { padding: var(--s-4); }
+.lib-loading .ui-skeleton-layout { inline-size: min(100%, 22rem); margin: 0; }
+.lib-list .lib-read-error { margin: var(--s-3); animation: none; }
 
 .lib-resource-row {
   display: grid;

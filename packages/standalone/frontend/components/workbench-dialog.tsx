@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { Dialog, revealFocusTarget, visibleFocusTarget } from './dialog'
 import { cn } from './ui'
 import { t } from '../i18n.mjs'
+import { afterMotion, motionEnabled, useDetailIdentityMotion } from '../motion/hooks'
 
 export function WorkbenchDialog({ title, onClose, busy, children, detail, open = true, restoreFocus }: {
   title: string; onClose(): void; busy?: boolean; children: ReactNode; detail?: boolean; open?: boolean; restoreFocus?: () => HTMLElement | null
@@ -14,7 +15,7 @@ export function WorkbenchDialog({ title, onClose, busy, children, detail, open =
 
 type DetailLayout = 'desktop' | 'tablet' | 'compact'
 type ListDetail = { id: string; title: string; content: ReactNode; busy?: boolean }
-type RowOrigin = { id: string; layout: DetailLayout; listTop: number; pageTop: number }
+type RowOrigin = { id: string; layout: DetailLayout; listTop: number; pageTop: number; title?: DOMRect }
 const detailLayout = (): DetailLayout => window.innerWidth >= 1200 ? 'desktop' : window.innerWidth >= 720 ? 'tablet' : 'compact'
 
 export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active = true, className }: {
@@ -27,6 +28,7 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
   const listRef = useRef<HTMLDivElement>(null)
   const origin = useRef<RowOrigin | null>(null)
   const lastId = useRef<string | undefined>(undefined)
+  const moveTitle = useDetailIdentityMotion()
   const selection = active ? detail : null
   const selectedId = selection?.id
   const rendered = selection ?? (active && layout === 'tablet' ? closing?.detail : null)
@@ -41,27 +43,30 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
   useEffect(() => {
     if (!closing) return
     if (!active || layout !== 'tablet' || selectedId !== undefined) { setClosing(null); return }
-    // 只在用户主动关闭时保留退场画面。原生对话框已关闭，按键与焦点立即归还。
-    const timer = window.setTimeout(() => setClosing(null), 240)
-    return () => window.clearTimeout(timer)
+    // Native dismissal returns focus immediately. Keep only the exiting paint.
+    return afterMotion(listRef.current?.nextElementSibling, () => setClosing(current => current === closing ? null : current))
   }, [active, closing, layout, selectedId])
 
   function rememberRow(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as Element
-    const id = target.closest<HTMLElement>('[data-detail-source]')?.dataset.detailSource
-    if (id !== undefined) origin.current = { id, layout, listTop: event.currentTarget.scrollTop, pageTop: window.scrollY }
+    const row = target.closest<HTMLElement>('[data-detail-source]')
+    const id = row?.dataset.detailSource
+    if (id !== undefined) origin.current = {
+      id, layout, listTop: event.currentTarget.scrollTop, pageTop: window.scrollY,
+      title: row?.querySelector('.ui-list-detail-row-copy strong')?.getBoundingClientRect(),
+    }
   }
 
   function dismiss() {
     if (!selection || selection.busy) return
-    if (layout === 'tablet' && document.documentElement.dataset.motion !== 'off'
-      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setClosing({ detail: selection, instance })
+    if (layout === 'tablet' && motionEnabled()) setClosing({ detail: selection, instance })
     onClose()
   }
 
   useLayoutEffect(() => {
     const previousId = lastId.current
     lastId.current = selectedId
+    if (previousId !== selectedId && selectedId === undefined) moveTitle()
     // 重开时使用新实例，即使旧画面仍在退场。
     if (previousId !== undefined && selectedId === undefined) setInstance(value => value + 1)
     if (!active) { origin.current = null; return }
@@ -69,6 +74,8 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
     if (!listNode) return
     if (selectedId !== undefined) {
       origin.current ??= { id: selectedId, layout, listTop: listNode.scrollTop, pageTop: window.scrollY }
+      if (previousId !== selectedId) moveTitle(listNode.nextElementSibling?.querySelector<HTMLElement>('.atlas-detail-title'),
+        origin.current.id === selectedId ? origin.current.title : undefined)
       if (previousId !== undefined && previousId !== selectedId) {
         const pane = listNode.nextElementSibling
         const heading = pane?.querySelector<HTMLElement>('[data-initial-focus]')
@@ -92,7 +99,7 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
     const target = visibleFocusTarget(row) ? row : visibleFocusTarget(fallback) ? fallback : listNode
     target.focus({ preventScroll: true })
     revealFocusTarget(target, target === row ? listNode : undefined)
-  }, [active, selectedId, layout, fallbackFocus])
+  }, [active, selectedId, layout, fallbackFocus, moveTitle])
 
   return <div className={cn('ui-list-detail', className)} data-layout={layout} data-has-detail={!!selection || undefined}>
     <div ref={listRef} className="ui-list-detail-list" tabIndex={-1}

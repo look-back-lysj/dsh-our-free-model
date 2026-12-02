@@ -125,7 +125,10 @@
   overflow: visible;
   margin: 0;
   box-shadow: none;
-  transition: opacity var(--dur-2) var(--ease-settle), transform var(--dur-2) var(--ease-settle);
+  --modal-from: translateY(5px);
+  --motion-panel-open: var(--motion-detail-time);
+  --motion-panel-approach: var(--motion-settle);
+  transition: transform var(--motion-panel-open) var(--motion-panel-approach), opacity var(--motion-release-time) var(--motion-settle);
 }
 .ui-list-detail-content { padding: var(--s-4) var(--s-5) var(--s-5); overflow-wrap: anywhere; }
 .ui-detail-dialog .atlas-modal-heading h2 { min-inline-size: 0; font: var(--type-h2); }

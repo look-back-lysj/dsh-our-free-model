@@ -255,8 +255,7 @@ button { font: inherit; color: inherit; }
 }
 
 .atlas-modal {
-  --modal-duration: var(--dur-2);
-  --modal-from: translateY(var(--motion-page-distance));
+  --modal-from: translateY(12px);
   position: fixed;
   inset: var(--shell-top) 0 0;
   z-index: var(--z-modal);
@@ -286,8 +285,9 @@ html.atlas-scroll-locked { overflow: hidden; overscroll-behavior: none; }
 .atlas-modal-heading .ui-button { flex: none; }
 
 .atlas-drawer {
-  --modal-duration: var(--dur-3);
-  --modal-from: translateX(calc(-1 * var(--motion-drawer-distance)));
+  --motion-panel-open: 280ms;
+  --motion-panel-approach: var(--motion-settle);
+  --modal-from: translateX(-24px);
   inset: var(--shell-top) auto 0 0;
   width: min(calc(100vw - var(--s-6)), var(--nav-drawer-width));
   max-height: calc(100dvh - var(--shell-top));
@@ -313,13 +313,12 @@ html.atlas-scroll-locked { overflow: hidden; overscroll-behavior: none; }
 .atlas-command-dialog {
   --command-top: calc(var(--shell-top) + clamp(var(--s-5), 13dvh, 120px));
   --command-body-size: var(--command-results-height);
-  --modal-from: translateY(var(--s-2));
+  --modal-from: translateY(12px);
   width: min(544px, calc(100% - 2 * var(--s-5)));
   max-height: calc(100dvh - var(--command-top) - var(--s-5));
   margin-block: 0 auto; inset-block-start: var(--command-top);
   overflow: hidden;
 }
-.atlas-command-dialog:not([open]) { --modal-duration: var(--dur-3); }
 .atlas-command-dialog .atlas-modal-surface {
   display: flex; flex-direction: column; max-block-size: inherit;
 }
@@ -390,7 +389,9 @@ html.atlas-scroll-locked { overflow: hidden; overscroll-behavior: none; }
 @media (min-width: 720px) and (max-width: 1199px) {
   .atlas-command-dialog:has(.atlas-command-empty) { --command-body-size: 152px; }
   .atlas-modal.atlas-detail-sheet {
-    --modal-duration: var(--dur-3); --modal-from: translateX(var(--motion-drawer-distance));
+    --motion-panel-open: 280ms;
+    --motion-panel-approach: var(--motion-settle);
+    --modal-from: translateX(24px);
     inset: var(--shell-top) 0 0 auto; height: 100%; max-height: calc(100dvh - var(--shell-top)); margin: 0;
   }
   .atlas-detail-sheet .atlas-modal-surface { min-height: 100%; }
@@ -410,7 +411,8 @@ html.atlas-scroll-locked { overflow: hidden; overscroll-behavior: none; }
   .atlas-compact-button[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
   .atlas-compact-space > div { margin: 0 0 var(--s-3) var(--s-4); padding: var(--s-2); background: var(--control-fill); border-radius: var(--r-2); }
   .atlas-modal:not(.atlas-drawer) {
-    --modal-from: translateY(var(--s-4));
+    --motion-panel-approach: var(--motion-settle);
+    --modal-from: translateY(24px);
     inset: auto 0 var(--visual-inset, 0px); width: 100%; margin: 0;
     max-height: min(var(--sheet-height), calc(var(--visual-height, 100dvh) - var(--shell-top) - var(--s-2)));
     border-radius: var(--r-3) var(--r-3) 0 0;

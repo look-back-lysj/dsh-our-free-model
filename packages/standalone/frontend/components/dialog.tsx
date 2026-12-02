@@ -174,7 +174,9 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
     }}>
     <div className="atlas-modal-surface">
       <header className="atlas-modal-heading">
-        <h2 id={headingId} tabIndex={-1} data-initial-focus>{title}</h2>
+        <h2 id={headingId} tabIndex={-1} data-initial-focus>
+          {detail ? <span className="atlas-detail-title">{title}</span> : title}
+        </h2>
         <Button variant="ghost" size={closeLabel ? 'sm' : 'icon'} aria-label={closeLabel ?? t('action.close')} title={closeLabel ?? t('action.close')} disabled={busy}
           onClick={onClose}>{closeLabel ? <><ArrowLeft aria-hidden="true" />{closeLabel}</> : <X aria-hidden="true" />}</Button>
       </header>

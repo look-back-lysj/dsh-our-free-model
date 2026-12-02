@@ -268,7 +268,6 @@
   vertical-align: middle;
   border-radius: var(--r-xs);
   background: var(--bg-4);
-  animation: m-pulse 1.4s var(--ease-out-expo) infinite;
 }
 
 .checkin-control {

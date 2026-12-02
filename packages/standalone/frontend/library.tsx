@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from 'lucide-react'
-import { Badge, Button, Input, Switch, Select } from './components/ui'
+import { Badge, Button, Input, Skeleton, Switch, Select } from './components/ui'
+import { MotionState } from './components/motion'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, localizedFailure, management, useManagementResource } from './management'
+import { useListMotion } from './motion/hooks'
 import { t, numLocale } from './i18n.mjs'
 
 type ResourceKind = 'mcp' | 'prompt' | 'skill' | 'agent'
@@ -139,15 +141,18 @@ export function Library({ active }: { active: boolean }) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+  const listRef = useRef<HTMLElement>(null)
   const live = useRef(true)
   const lock = useRef(false)
   useEffect(() => () => { live.current = false }, [])
   const resources = data?.resources ?? [], profiles = data?.profiles ?? []
   const visibleResources = resources.filter(row => (kind === 'all' || row.kind === kind) && row.name.toLowerCase().includes(search.trim().toLowerCase()))
   const visibleProfiles = profiles.filter(row => row.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const visible = tab === 'resources' ? visibleResources : visibleProfiles
+  const stage = data ? visible.length ? 'ready' : 'empty' : loading || !loadError ? 'loading' : 'error'
+  useListMotion(listRef, JSON.stringify([tab, kind, search.trim().toLowerCase()]), visible.map(row => row.id))
   const blocked = !!busy || loading
-  // 列表入场：容器进视口后逐项错峰升起
-  const run = async (path: string, body: object, id: string, message: string) => {
+  const run = async (path: string, body: object, id: string, message: string, closingTrigger?: HTMLButtonElement) => {
     if (lock.current) return
     lock.current = true; setBusy(id); setError(''); setStatus('')
     try {
@@ -156,6 +161,7 @@ export function Library({ active }: { active: boolean }) {
       setStatus(path.endsWith('/apply')
         ? result.ok === true ? Array.isArray(result.clients) ? t.format('lib.appliedClients', { n: result.clients.length }) : t('lib.applied') : t('lib.applyIndeterminate')
         : message)
+      if (closingTrigger && document.activeElement === closingTrigger) listRef.current?.focus({ preventScroll: true })
       setRemoving('')
       await reload()
     } catch (reason) { if (live.current) setError(failureMessage(reason)) }
@@ -185,15 +191,16 @@ export function Library({ active }: { active: boolean }) {
       <Button className="lib-create" disabled={blocked || !data} onClick={() => { setError(''); setStatus(''); if (tab === 'resources') setEditor('new'); else setProfileEditor(true) }}>
         {tab === 'resources' ? <Plus size={15} /> : <Save size={15} />}{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>
     </div>
-    {(error || loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
+    {(error || data && loadError) && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error || loadError}</span>{loadError && <Button variant="outline" disabled={blocked} onClick={() => void reload()}>{t('action.retry')}</Button>}</div>}
     {status && <div className="wb-feedback wb-status" role="status"><Check size={16} /><span>{status}</span></div>}
-    <section className="lib-list" role="tabpanel" id={`lib-panel-${tab}`} aria-labelledby={`lib-tab-${tab}`} aria-busy={loading}>
-      {tab === 'resources' ? visibleResources.map((resource, index) => {
+    <section ref={listRef} tabIndex={-1} className="lib-list" role="tabpanel" id={`lib-panel-${tab}`} aria-labelledby={`lib-tab-${tab}`} aria-busy={loading}>
+      <MotionState stage={stage}>
+      {tab === 'resources' ? visibleResources.map(resource => {
         const type = kinds.find(row => row.id === resource.kind)!
-        return <div className="lib-resource" key={resource.id} style={{ '--i': String(index) } as React.CSSProperties}>
+        return <div className="lib-resource" key={resource.id} data-motion-row={resource.id}>
           <div className="lib-resource-row">
             <span className={`wb-app-icon ${resource.kind === 'skill' || resource.kind === 'agent' ? 'is-green' : ''}`}><type.icon size={20} /></span>
-            <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: new TextEncoder().encode(resource.content).byteLength.toLocaleString(numLocale()) })}</small></div>
+            <div className="lib-name" data-motion-ink><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: new TextEncoder().encode(resource.content).byteLength.toLocaleString(numLocale()) })}</small></div>
             <Badge>{type.name}</Badge>
             <div className="lib-actions">
               <Switch checked={resource.enabled} disabled={blocked} aria-label={t.format('lib.enableResource', { name: resource.name })}
@@ -203,10 +210,12 @@ export function Library({ active }: { active: boolean }) {
             </div>
           </div>
           {removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
-            <Button variant="outline" className="wb-danger" busy={busy === resource.id} disabled={!!busy} onClick={() => void run('/library/resources/remove', { id: resource.id }, resource.id, t('lib.resourceDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
+            <Button variant="outline" className="wb-danger" busy={busy === resource.id} disabled={!!busy}
+              onClick={event => void run('/library/resources/remove', { id: resource.id }, resource.id, t('lib.resourceDeleted'), event.currentTarget)}>
+              <Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
         </div>
-      }) : visibleProfiles.map((profile, index) => <div className="lib-profile" key={profile.id} style={{ '--i': String(index) } as React.CSSProperties}>
-        <div className="lib-profile-row"><span className="wb-app-icon is-green"><Layers3 size={20} /></span><div className="lib-name"><strong>{profile.name}</strong><small>{t.format('lib.clientsCount', { n: profile.clients.length })}</small></div>
+      }) : visibleProfiles.map(profile => <div className="lib-profile" key={profile.id} data-motion-row={profile.id}>
+        <div className="lib-profile-row"><span className="wb-app-icon is-green"><Layers3 size={20} /></span><div className="lib-name" data-motion-ink><strong>{profile.name}</strong><small>{t.format('lib.clientsCount', { n: profile.clients.length })}</small></div>
           <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.viewProfile', { name: profile.name })} title={t('lib.viewClients')} aria-expanded={expanded === profile.id} aria-controls={`lib-clients-${profile.id}`} onClick={() => setExpanded(expanded === profile.id ? '' : profile.id)}>{expanded === profile.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
             <Button variant="outline" busy={busy === `apply:${profile.id}`} disabled={blocked} onClick={() => void run('/library/profiles/apply', { id: profile.id }, `apply:${profile.id}`, '')}><Play size={14} />{t('lib.apply')}</Button>
             <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteProfile', { name: profile.name })} title={t('lib.deleteProfile')} disabled={blocked} onClick={() => setRemoving(profile.id)}><Trash2 size={15} /></Button></div></div>
@@ -215,13 +224,22 @@ export function Library({ active }: { active: boolean }) {
           <dl><div><dt>{t('lib.model')}</dt><dd>{client.model || t('lib.clientDefault')}</dd></div><div><dt>{t('lib.cwd')}</dt><dd>{client.cwd || t('lib.default')}</dd></div><div><dt>{t('lib.executable')}</dt><dd>{client.executable || t('lib.autoDetect')}</dd></div></dl>
         </div>)}</div>}
         {removing === profile.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteProfile', { name: profile.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
-          <Button variant="outline" className="wb-danger" busy={busy === profile.id} disabled={!!busy} onClick={() => void run('/library/profiles/remove', { id: profile.id }, profile.id, t('lib.profileDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
+          <Button variant="outline" className="wb-danger" busy={busy === profile.id} disabled={!!busy}
+            onClick={event => void run('/library/profiles/remove', { id: profile.id }, profile.id, t('lib.profileDeleted'), event.currentTarget)}>
+            <Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
       </div>)}
-      {!data && loading && <div className="wb-empty" role="status"><RefreshCw size={22} /><strong>{t('lib.reading')}</strong></div>}
-      {data && !(tab === 'resources' ? visibleResources.length : visibleProfiles.length) && <div className="wb-empty"><Layers3 size={24} />
+      {stage === 'loading' && <div className="wb-empty lib-loading" role="status"><strong>{t('lib.reading')}</strong><Skeleton /></div>}
+      {stage === 'error' && <div className="wb-feedback wb-error lib-read-error" role="alert">
+        <CircleAlert size={16} /><span>{loadError}</span><Button variant="outline" disabled={blocked} onClick={event => {
+          if (document.activeElement === event.currentTarget) listRef.current?.focus({ preventScroll: true })
+          void reload()
+        }}>{t('action.retry')}</Button>
+      </div>}
+      {stage === 'empty' && <div className="wb-empty"><Layers3 size={24} />
         <strong>{search || (tab === 'resources' && kind !== 'all') ? t('lib.noMatch') : tab === 'resources' ? t('lib.noResources') : t('lib.noProfiles')}</strong>
         {search || (tab === 'resources' && kind !== 'all') ? <Button variant="outline" onClick={() => { setSearch(''); setKind('all') }}>{t('action.clearFilters')}</Button>
           : <Button variant="outline" disabled={blocked} onClick={() => tab === 'resources' ? setEditor('new') : setProfileEditor(true)}><Plus size={15} />{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>}</div>}
+      </MotionState>
     </section>
     {editor && active && <ResourceEditor resource={editor === 'new' ? undefined : editor} onClose={() => setEditor(undefined)} onSaved={() => saved(t('lib.resourceSaved'))} />}
     {profileEditor && active && <ProfileEditor onClose={() => setProfileEditor(false)} onSaved={() => saved(t('lib.profileSaved'))} />}

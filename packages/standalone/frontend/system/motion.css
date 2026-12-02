@@ -1,17 +1,29 @@
 /* 只过渡合成属性。等待指示有循环，内容本身一直可读。 */
+:root {
+  --motion-touch-time: 120ms;
+  --motion-release-time: 160ms;
+  --motion-enter-time: 180ms;
+  --motion-leave-time: 120ms;
+  --motion-list-time: 220ms;
+  --motion-detail-time: 240ms;
+  --motion-pressed-ink: translate3d(0, 1px, 0) scale(.974);
+  --motion-rebound: cubic-bezier(.2, .78, .26, 1.06);
+  --motion-settle: cubic-bezier(.19, .76, .24, 1);
+  --motion-away: cubic-bezier(.38, 0, .62, 1);
+}
+
 @keyframes m-rise {
-  from { opacity: 0; transform: translateY(var(--motion-page-distance)); }
+  from { opacity: .65; transform: translateY(min(var(--motion-page-distance), 4px)); }
   to { opacity: 1; transform: none; }
 }
 
 @keyframes m-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes m-spin { to { transform: rotate(1turn); } }
-@keyframes m-shimmer { 50% { opacity: .68; } }
 @keyframes m-pulse { 50% { opacity: .62; } }
 
 .page-stage {
   min-width: 0;
-  animation: m-rise var(--dur-2) var(--ease-settle) both;
+  animation: m-rise var(--motion-enter-time) var(--motion-settle) backwards;
 }
 .page-stage-loading { animation: none; }
 /* 同列宽排版一次；准备期间不占页面高度，也不进入交互或可访问树。 */
@@ -23,21 +35,102 @@
 }
 
 .ui-spinner, .spinning { animation: m-spin var(--dur-spin) linear infinite; }
-.ui-skeleton { animation: m-shimmer var(--dur-skeleton) var(--ease-toggle) infinite; }
+
+:is(.ui-skeleton, .plugin-skel i, .ch-skeleton) { position: relative; overflow: hidden; }
+:is(.ui-skeleton, .plugin-skel i, .ch-skeleton)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(100deg, transparent 14%, color-mix(in srgb, var(--fg-0) 12%, transparent) 50%, transparent 86%);
+  pointer-events: none;
+  animation: atlas-skeleton-wave var(--dur-skeleton) var(--motion-settle) 3;
+}
+@keyframes atlas-skeleton-wave {
+  0% { opacity: 0; transform: translateX(-105%); }
+  20%, 64% { opacity: .85; }
+  85%, 100% { opacity: 0; transform: translateX(105%); }
+}
+
+/* The press moves the ink and leaves the hit box and outline stationary. */
+.ui-button-content { transition: transform var(--motion-release-time) var(--motion-rebound); }
+.ui-button:not(:disabled, [aria-disabled="true"], [data-busy]):active > .ui-button-content {
+  transform: var(--motion-pressed-ink);
+  transition-duration: var(--motion-touch-time);
+  transition-timing-function: var(--motion-settle);
+}
+
+:is(.ui-button, .ui-card-interactive, .plugin-card, .channel-filters > button) {
+  position: relative;
+  isolation: isolate;
+}
+:is(.ui-button, .ui-card-interactive, .plugin-card, .channel-filters > button)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-touch-time) var(--motion-settle);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.ui-button, .ui-card-interactive, .plugin-card, .channel-filters > button):not(:disabled, [aria-disabled="true"]):hover::before {
+    opacity: .055;
+  }
+}
+:is(.ui-button, .ui-card-interactive, .channel-filters > button):focus-visible::before,
+.plugin-card:focus-within::before { opacity: .07; }
+:is(.ui-button, .channel-filters > button):not(:disabled, [aria-disabled="true"], [data-busy]):active::before { opacity: .105; }
+
+.atlas-motion-state { position: relative; min-inline-size: 0; }
+.atlas-motion-previous {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.atlas-motion-previous > * { opacity: 0; }
+.atlas-motion-previous .ui-skeleton::after { animation: none; }
+.atlas-motion-value {
+  position: relative;
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.atlas-motion-value > span { display: inline-block; transform: translateZ(0); }
+.atlas-motion-value > [aria-hidden] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.atlas-motion-value > [aria-hidden]::before { content: attr(data-value); }
+.atlas-detail-title { display: inline-block; }
 
 /* Keep native top-layer paint while a closed dialog is already inert. */
 .atlas-modal {
+  --motion-panel-open: 240ms;
+  --motion-panel-close: 220ms;
+  --motion-panel-time: var(--motion-panel-close);
+  --motion-panel-ease: var(--motion-away);
   opacity: 0;
   transform: var(--modal-from);
-  transition: opacity var(--modal-duration) var(--ease-settle), transform var(--modal-duration) var(--ease-settle);
-  transition: opacity var(--modal-duration) var(--ease-settle), transform var(--modal-duration) var(--ease-settle),
-    display var(--modal-duration) allow-discrete, overlay var(--modal-duration) allow-discrete;
+  transition: transform var(--motion-panel-time) var(--motion-panel-ease), opacity var(--motion-release-time) var(--motion-settle);
+  transition: transform var(--motion-panel-time) var(--motion-panel-ease), opacity var(--motion-release-time) var(--motion-settle),
+    display var(--motion-panel-time) allow-discrete, overlay var(--motion-panel-time) allow-discrete;
 }
-.atlas-modal[open] { opacity: 1; transform: none; }
+.atlas-modal[open] {
+  --motion-panel-time: var(--motion-panel-open);
+  --motion-panel-ease: var(--motion-panel-approach, var(--motion-rebound));
+  opacity: 1;
+  transform: none;
+}
 .atlas-modal:not([open]), .atlas-modal:not([open])::backdrop { pointer-events: none; }
 .atlas-modal::backdrop {
   opacity: 0;
-  transition: opacity var(--modal-duration) var(--ease-settle), display var(--modal-duration) allow-discrete;
+  transition: opacity var(--motion-release-time) var(--motion-settle), display var(--motion-release-time) allow-discrete;
 }
 .atlas-modal[open]::backdrop { opacity: 1; }
 
@@ -46,6 +139,23 @@
   .atlas-modal[open]::backdrop { opacity: 0; }
 }
 
+@supports (animation-timeline: scroll()) {
+  .atlas-topbar::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 8px;
+    opacity: 0;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--fg-0) 13%, transparent), transparent);
+    pointer-events: none;
+    animation: atlas-scroll-edge linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 24px;
+  }
+  @keyframes atlas-scroll-edge { from { opacity: 0; } to { opacity: 1; } }
+}
+
+[data-motion="off"] { --motion-pressed-ink: translateZ(0); }
 [data-motion="off"] *, [data-motion="off"] *::before,
 [data-motion="off"] *::after, [data-motion="off"] *::backdrop {
   animation: none !important;
@@ -54,6 +164,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root { --motion-pressed-ink: translateZ(0); }
   *, *::before, *::after, *::backdrop {
     animation: none !important;
     transition: none !important;

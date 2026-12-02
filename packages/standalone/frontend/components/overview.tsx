@@ -5,6 +5,7 @@ import { Button, InlineNotice, PageHeader, PageState } from './ui'
 import type { ServiceState } from './shell'
 import { t, numLocale } from '../i18n.mjs'
 import type { Host, Stats, Summary } from '../types'
+import { MotionValue } from './motion'
 
 const number = (value: number) => new Intl.NumberFormat(numLocale()).format(value)
 const timeFormat = () => new Intl.DateTimeFormat(numLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -145,7 +146,7 @@ export function Overview({ summary, summaryReadAt, usageReadAt, service, onRefre
       </div>
       <dl className="dashboard-metrics" aria-label={t('ov.metricsLabel')}>
         <div><dt>{chinese ? '目录同步' : 'Catalog sync'}</dt><dd><ReadTime value={summary.catalogSyncedAt} /></dd></div>
-        <div><dt>{t('ov.metricModels')}</dt><dd>{number(routable)}</dd></div>
+        <div><dt>{t('ov.metricModels')}</dt><dd><MotionValue value={routable} label={number(routable)} /></dd></div>
         <div><dt>{chinese ? '摘要读取' : 'Summary read'}</dt><dd><ReadTime value={summaryReadAt} /></dd></div>
         <div><dt>{chinese ? '用量读取' : 'Usage read'}</dt><dd><ReadTime value={usageReadAt} /></dd></div>
       </dl>

@@ -6,6 +6,7 @@ import { Badge, Button, InlineNotice, Input, PageHeader, PageState, Select } fro
 import { Dialog } from './components/dialog'
 import { getLocale, t, numLocale, providerText } from './i18n.mjs'
 import { filterModels } from './models-data.mjs'
+import { afterMotion, motionEnabled, useDetailIdentityMotion } from './motion/hooks'
 import { visibilityCopy } from './visibility-data.mjs'
 import type { Host, Model, ModelTestResult, ServiceSettings, Summary, VisibilityLane, VisibilityPolicy } from './types'
 import './models.css'
@@ -62,10 +63,12 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
   const [failureStatus, setFailureStatus] = useState<number>()
   const [layout, setLayout] = useState(modelLayout)
   const [selection, setSelection] = useState<string | null>()
+  const [closingModel, setClosingModel] = useState<Model>()
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const detailTestButton = useRef<HTMLButtonElement>(null)
-  const origin = useRef<{ id: string; layout: ModelLayout; listTop: number; pageTop: number } | null>(null)
+  const origin = useRef<{ id: string; layout: ModelLayout; listTop: number; pageTop: number; title?: DOMRect } | null>(null)
+  const moveTitle = useDetailIdentityMotion()
   const returning = useRef(false)
   const previousDetail = useRef<{ id?: string; layout: ModelLayout } | null>(null)
   const lastCatalogOperation = useRef<'refresh' | 'probe' | undefined>(undefined)
@@ -139,21 +142,32 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
     return (id ? scrollRef.current?.querySelector<HTMLButtonElement>(`[data-model-id="${CSS.escape(id)}"] .model-entry`) : null) ?? searchRef.current
   }
   const openModel = (model: Model) => {
-    origin.current = { id: model.id, layout, listTop: scrollRef.current?.scrollTop ?? 0, pageTop: window.scrollY }
+    const title = scrollRef.current?.querySelector(`[data-model-id="${CSS.escape(model.id)}"] .model-identity > strong`)
+    origin.current = { id: model.id, layout, listTop: scrollRef.current?.scrollTop ?? 0, pageTop: window.scrollY,
+      title: title?.getBoundingClientRect() }
     setSelection(model.id)
     if (selected?.id === model.id && layout === 'desktop') detailHeading.current?.focus()
   }
   const closeDetail = () => {
+    if (selected && layout === 'tablet' && motionEnabled()) setClosingModel(selected)
     returning.current = true
     setSelection(null)
   }
+  useEffect(() => {
+    if (!closingModel) return
+    if (!active || selected || layout !== 'tablet') { setClosingModel(undefined); return }
+    return afterMotion(document.getElementById('model-detail-sheet'), () =>
+      setClosingModel(current => current === closingModel ? undefined : current))
+  }, [active, closingModel, layout, selected])
 
   useLayoutEffect(() => {
     if (!active) {
       previousDetail.current = null
+      moveTitle()
       return
     }
     if (returning.current || (typeof selection === 'string' && !selected)) {
+      moveTitle()
       const source = origin.current
       if (source?.layout === layout) {
         if (scrollRef.current) scrollRef.current.scrollTop = source.listTop
@@ -173,12 +187,14 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
       origin.current = null
       returning.current = false
       if (selection !== null) setSelection(null)
-    } else if (selected && origin.current && layout !== 'tablet'
-      && (previousDetail.current?.id !== selected.id || previousDetail.current.layout !== layout)) {
-      detailHeading.current?.focus()
+    } else if (selected && origin.current && (previousDetail.current?.id !== selected.id || previousDetail.current.layout !== layout)) {
+      if (layout !== 'tablet') detailHeading.current?.focus()
+      const heading = layout === 'tablet' ? document.getElementById('model-detail-sheet') : detailHeading.current
+      const source = previousDetail.current?.id === selected.id ? undefined : origin.current.title
+      moveTitle(heading?.querySelector<HTMLElement>('.atlas-detail-title'), source)
     }
     previousDetail.current = { id: selected?.id, layout }
-  }, [active, layout, selected?.id, selection])
+  }, [active, layout, selected?.id, selection, moveTitle])
 
   useEffect(() => {
     if (!active) {
@@ -545,7 +561,7 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
         </div>
         {layout === 'desktop' && selected && <aside className="model-inspector" aria-labelledby="model-detail-title"
           onKeyDown={event => { if (event.key === 'Escape') closeDetail() }}>
-          <header className="model-detail-heading"><h2 ref={detailHeading} id="model-detail-title" tabIndex={-1}>{selected.name}</h2>
+          <header className="model-detail-heading"><h2 ref={detailHeading} id="model-detail-title" tabIndex={-1}><span className="atlas-detail-title">{selected.name}</span></h2>
             <Button variant="ghost" size="icon" aria-label={t('action.close')} onClick={closeDetail}><X aria-hidden="true" /></Button>
           </header>
           {renderDetail(selected)}
@@ -604,12 +620,12 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
     {compactDetail && selected && <section className="model-compact-detail" aria-labelledby="model-detail-title"
       onKeyDown={event => { if (event.key === 'Escape') closeDetail() }}>
       <Button variant="ghost" onClick={closeDetail}><ArrowLeft aria-hidden="true" />{backToList}</Button>
-      <header className="model-detail-heading"><h1 ref={detailHeading} id="model-detail-title" tabIndex={-1}>{selected.name}</h1></header>
+      <header className="model-detail-heading"><h1 ref={detailHeading} id="model-detail-title" tabIndex={-1}><span className="atlas-detail-title">{selected.name}</span></h1></header>
       {renderDetail(selected)}
     </section>}
-    {layout === 'tablet' && <Dialog open={!!selected} onClose={closeDetail} title={selected?.name ?? t('mdl.heading')}
-      className="model-sheet" detail restoreFocus={sourceButton}>
-      {selected && renderDetail(selected)}
+    {layout === 'tablet' && <Dialog id="model-detail-sheet" open={!!selected} onClose={closeDetail}
+      title={(selected ?? closingModel)?.name ?? t('mdl.heading')} className="model-sheet" detail restoreFocus={sourceButton}>
+      {selected ? renderDetail(selected) : closingModel && renderDetail(closingModel)}
     </Dialog>}
   </div>
 }
