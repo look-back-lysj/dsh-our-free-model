@@ -22,13 +22,15 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
   fallbackFocus?: () => HTMLElement | null; active?: boolean; className?: string
 }) {
   const [layout, setLayout] = useState(detailLayout)
-  const [closing, setClosing] = useState<ListDetail | null>(null)
+  const [instance, setInstance] = useState(0)
+  const [closing, setClosing] = useState<{ detail: ListDetail; instance: number } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const origin = useRef<RowOrigin | null>(null)
   const lastId = useRef<string | undefined>(undefined)
   const selection = active ? detail : null
   const selectedId = selection?.id
-  const rendered = selection ?? (active && layout === 'tablet' ? closing : null)
+  const rendered = selection ?? (active && layout === 'tablet' ? closing?.detail : null)
+  const renderedInstance = selection ? instance : closing?.instance
 
   useLayoutEffect(() => {
     const onResize = () => setLayout(detailLayout())
@@ -53,13 +55,15 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
   function dismiss() {
     if (!selection || selection.busy) return
     if (layout === 'tablet' && document.documentElement.dataset.motion !== 'off'
-      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setClosing(selection)
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setClosing({ detail: selection, instance })
     onClose()
   }
 
   useLayoutEffect(() => {
     const previousId = lastId.current
     lastId.current = selectedId
+    // 重开时使用新实例，即使旧画面仍在退场。
+    if (previousId !== undefined && selectedId === undefined) setInstance(value => value + 1)
     if (!active) { origin.current = null; return }
     const listNode = listRef.current
     if (!listNode) return
@@ -96,7 +100,7 @@ export function ListDetailLayout({ list, detail, onClose, fallbackFocus, active 
     <Dialog open={!!selection} onClose={dismiss} title={rendered?.title ?? ''} busy={rendered?.busy}
       closeLabel={layout === 'compact' ? t('atlas.backToList') : undefined}
       detail detailLayout={layout} className="ui-detail-dialog">
-      {rendered && <div className="ui-list-detail-content" key={rendered.id}>{rendered.content}</div>}
+      {rendered && <div className="ui-list-detail-content" key={`${renderedInstance}:${rendered.id}`}>{rendered.content}</div>}
     </Dialog>
   </div>
 }

@@ -105,7 +105,9 @@
 .ui-list-detail-row-meta,
 .ui-detail-dialog .atlas-modal-heading h2,
 .ui-detail-dialog .ui-button-content,
+.ui-state-copy :is(h1, h2),
 .ui-state-slot .ui-inline-message,
+.ui-state-slot .ui-button-content,
 .ui-field-group legend,
 .ui-field-group-description,
 .ui-field-group .ui-field :is(label, input, select, textarea) {

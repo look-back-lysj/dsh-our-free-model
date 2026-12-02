@@ -43,6 +43,7 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
   const headingId = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const origin = useRef<{ element: HTMLElement | null; width: number } | null>(null)
+  const presentedLayout = useRef<DialogProps['detailLayout']>(undefined)
   const pointerOutside = useRef(false)
   const focusFallback = useRef(restoreFocus)
   focusFallback.current = restoreFocus
@@ -87,7 +88,10 @@ export function Dialog({ open, onClose, title, children, busy, className, id, dr
       if (activeModal && activeModal !== node) return
       const switchPresentation = !node.open || node.matches(':modal') === inline
       const focusedInside = active instanceof HTMLElement && node.contains(active) ? active : null
-      if (!switchPresentation && (detailLayout !== 'compact' || focusedInside)) return
+      const enteredCompact = detailLayout === 'compact' && presentedLayout.current !== 'compact'
+      presentedLayout.current = detailLayout
+      const hasVisibleFocus = enteredCompact && active !== document.body && active instanceof HTMLElement && visibleFocusTarget(active)
+      if (!switchPresentation && (!enteredCompact || hasVisibleFocus)) return
       if (node.open && switchPresentation) {
         node.close()
         pointerOutside.current = false

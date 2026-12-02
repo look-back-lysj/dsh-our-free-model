@@ -36,6 +36,7 @@ console.log(`ok  中文默认、${Object.keys(DICT.zh).length} 对词条、插�
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.OFM_PLAYWRIGHT_MODULE ?? 'playwright')
+const screenshotDir = process.env.OFM_S2_I_SCREENSHOT_DIR
 let origin
 const management = createManagement({ stores: { settings: { get: () => ({ forwardKey: 'isolated' }) } }, info: () => ({ baseUrl: origin }) })
 const server = http.createServer((req, res) => { void management.handleRequest(req, res) })
@@ -128,6 +129,18 @@ async function assertLayout(page, container) {
   assert.deepEqual(boxes.filter(box => box.width + coordinateEpsilon < 40 || box.height + coordinateEpsilon < 40), [])
 }
 
+async function captureAccessTitle(page, title, file) {
+  if (!screenshotDir) return
+  const original = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 844 })
+  try {
+    fs.mkdirSync(screenshotDir, { recursive: true })
+    await title.screenshot({ path: path.join(screenshotDir, file), animations: 'disabled' })
+  } finally {
+    await page.setViewportSize(original)
+  }
+}
+
 async function sharedDetailFixture() {
   // 使用真实共用组件和制品样式，页面数据只在隔离浏览器测试内提供。
   const { outputFiles } = await require('esbuild').build({
@@ -157,9 +170,12 @@ async function sharedDetailFixture() {
         function Fixture() {
           const [id, select] = useState(null)
           const [failed, setFailed] = useState(true)
+          const [help, setHelp] = useState(false)
           const account = rows.find(row => row.id === id)
           return <main className="page">
-            <PageHeader title="连接账户" description="查看本机账户和恢复动作" />
+            <PageHeader title="连接账户" description="查看本机账户和恢复动作"
+              actions={<Button variant="outline" onClick={() => setHelp(true)}>查看页面帮助</Button>} />
+            <Dialog open={help} onClose={() => setHelp(false)} title="页面帮助">请选择要管理的账户。</Dialog>
             <ListDetailLayout list={rows.map(row => <ListDetailRow key={row.id} itemId={row.id} title={row.name}
               summary="本机原生账户" status={<Badge tone="success">已就绪</Badge>} selected={row.id === id} onSelect={select} />)}
               detail={account ? { id, title: account.name, content: <Detail /> } : null} onClose={() => select(null)} />
@@ -233,6 +249,11 @@ async function verifySharedDetail(page) {
   await layout.locator('dialog.ui-detail-dialog[open]:not(:modal)').waitFor()
   assert.equal(await draft.inputValue(), '保留本机草稿')
   assert.equal(await page.locator('html.atlas-scroll-locked').count(), 0)
+  const helpTrigger = page.getByRole('button', { name: '查看页面帮助' })
+  await helpTrigger.click()
+  await page.getByRole('dialog', { name: '页面帮助' }).waitFor()
+  await page.keyboard.press('Escape')
+  await focusIs(page, helpTrigger)
   await assertLayout(page, detail)
 
   await page.setViewportSize({ width: 320, height: 740 })
@@ -251,16 +272,31 @@ async function verifySharedDetail(page) {
   await focusIs(page, source)
   assert.equal(await list.evaluate(node => node.scrollTop), scroll)
 
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await source.press('Enter')
+  await layout.locator('dialog.ui-detail-dialog:modal').waitFor()
+  await draft.fill('已关闭的草稿')
+  await page.keyboard.press('Escape')
+  const retiringDraft = await detail.evaluate(node => node.querySelector('input')?.value)
+  assert.equal(retiringDraft, '已关闭的草稿', '测试须在退场尚未结束时重开')
+  await page.keyboard.press('Enter')
+  await layout.locator('dialog.ui-detail-dialog:modal').waitFor()
+  assert.equal(await draft.inputValue(), '')
+  await page.keyboard.press('Escape')
+  await focusIs(page, source)
+  await page.setViewportSize({ width: 320, height: 740 })
+
   const statuses = page.locator('.status-examples')
   await statuses.getByText('管理会话已失效，请重新登录', { exact: true }).waitFor()
   await statuses.getByText('需要所有者权限', { exact: true }).waitFor()
   assert.equal(await statuses.locator('time').getAttribute('datetime'), '2026-12-02T03:00:00.000Z')
   await statuses.getByText('时间未知', { exact: false }).waitFor()
   assert.equal(await statuses.getByRole('progressbar').getAttribute('value'), '25')
-  const screenshotDir = process.env.OFM_S2_I_SCREENSHOT_DIR
   if (screenshotDir) {
     fs.mkdirSync(screenshotDir, { recursive: true })
     await statuses.screenshot({ path: path.join(screenshotDir, 'status-cards.png'), animations: 'disabled' })
+    await statuses.getByRole('button', { name: '重试此账户' }).locator('.ui-button-content')
+      .screenshot({ path: path.join(screenshotDir, 'status-retry-text.png'), animations: 'disabled' })
   }
   const next = statuses.locator('[data-status="401"]')
   await next.scrollIntoViewIfNeeded()
@@ -465,6 +501,7 @@ try {
     await page.getByText('管理会话已失效，请重新登录', { exact: true }).first().waitFor()
     assert.equal(await page.getByTestId('overview-ready').count(), 0)
     await focusIs(page, page.locator('#login-key'))
+    await captureAccessTitle(page, page.getByTestId('login-screen').getByRole('heading', { level: 1 }), 'access-401-dark-390.png')
   })
   console.log('ok  深链、刷新、前进后退、插件页撤销、断网保留快照、自动恢复、主动暂停与 401')
 
@@ -473,6 +510,7 @@ try {
     const title = page.getByRole('heading', { name: '需要所有者权限' })
     await title.waitFor()
     await focusIs(page, title)
+    await captureAccessTitle(page, title, 'access-403-dark-390.png')
     assert.equal(await page.getByTestId('login-screen').count(), 0)
     await page.getByRole('button', { name: '返回概览' }).click()
     await overview(page).waitFor()
