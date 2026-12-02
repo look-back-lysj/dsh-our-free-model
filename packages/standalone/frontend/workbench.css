@@ -29,6 +29,16 @@
 .wb-heading > div { min-width: 0; }
 .wb-heading h1 { margin: 3px 0 0; line-height: 1.3; }
 .wb-heading p { margin-top: 3px; font-size: 12px; color: var(--fg-2); }
+
+/* Keep Windows text rasterization independent of the surface and focus outline. */
+:is(.wb-page, .pd-page, .lib-page) .wb-heading > div,
+:is(.wb-page, .pd-page, .lib-page) .ui-button-content,
+.wb-page :is(.wb-section-heading h2, .wb-client-name, .wb-summary strong),
+.lib-tabs > button,
+.pd-name strong, .lib-name strong {
+  isolation: isolate;
+  transform: translateZ(0);
+}
 .wb-eyebrow {
   display: block;
   font-family: var(--mono-font);
@@ -103,6 +113,7 @@
   color: var(--fg-1);
 }
 .wb-section-heading h2 small { font-family: var(--mono-font); font-size: 10.5px; font-weight: 450; color: var(--fg-3); }
+.wb-page .wb-section-heading h2 small { color: color-mix(in srgb, var(--fg-3) 70%, var(--fg-0)); }
 .wb-section-heading > div { display: flex; flex-wrap: wrap; gap: 7px; }
 .wb-subscription-heading { margin-top: 30px; }
 
@@ -213,7 +224,7 @@
 /* ── 客户端与订阅 ─────────────────────────────────────────────────────────── */
 .wb-client-row {
   display: grid;
-  grid-template-columns: 34px minmax(120px, 1fr) minmax(160px, 230px) 96px 116px;
+  grid-template-columns: 34px minmax(0, 1fr) auto minmax(0, 14rem) max-content auto;
   align-items: center;
   gap: 14px;
   min-height: 76px;
@@ -222,10 +233,20 @@
 .wb-client-name { min-width: 0; }
 .wb-client-name strong { display: block; font-size: 13px; font-weight: 560; overflow-wrap: anywhere; }
 .wb-client-name small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--fg-2); overflow-wrap: anywhere; }
-.wb-model-select { min-width: 0; }
-.wb-model-select select { width: 100%; font-size: 11.5px; text-overflow: ellipsis; }
-.wb-client-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-.wb-client-actions .ui-button { flex: none; }
+.wb-model-select { min-inline-size: 0; }
+.wb-model-select .ui-select-frame, .wb-model-select select { inline-size: 100%; }
+.wb-model-select select { min-block-size: var(--target); text-overflow: ellipsis; }
+:is(.wb-model-select, .lib-toolbar, .pd-page .wb-toolbar) .ui-select-frame {
+  background: var(--bg-0);
+  border-radius: var(--r-2);
+}
+:is(.wb-model-select, .lib-toolbar, .pd-page .wb-toolbar) select.ui-select:not(:disabled) {
+  background: transparent;
+  transform: translateZ(0);
+}
+.wb-client-config { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.wb-client-config > :is(.ui-button, .ui-switch) { flex: none; }
+.wb-client-launch { justify-self: end; white-space: nowrap; }
 
 /* 展开区现在是「检测到的路径（跨列）+ 三个字段 + 保存」，
    所以第一列给只读路径整行宽度，避免它被压成窄条。 */
@@ -580,7 +601,7 @@
 
 .lib-resource-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 74px 34px 68px;
+  grid-template-columns: 34px minmax(0, 1fr) max-content auto;
   align-items: center;
   gap: 14px;
   min-height: 70px;
@@ -604,7 +625,13 @@
   color: var(--fg-3);
 }
 .lib-resource-row > .ui-badge { justify-self: start; }
-.lib-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.lib-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.lib-actions > :is(.ui-button, .ui-switch) { flex: none; }
+.lib-tabs button { min-inline-size: var(--target); min-block-size: var(--target); }
+:is(.lib-toolbar, .pd-page .wb-toolbar) .wb-search input,
+:is(.lib-toolbar, .pd-page .wb-toolbar) select,
+.pd-page .wb-segments button { min-block-size: var(--target); }
+.pd-page .wb-segments button { min-inline-size: var(--target); }
 .lib-confirm { padding: 11px 18px; margin: 0; border-top: 1px solid var(--line-1); }
 .lib-profile-clients { padding: 0 18px; border-top: 1px solid var(--line-1); }
 .lib-profile-client {
@@ -779,7 +806,7 @@
 
 /* ── 响应式 ───────────────────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
-  .wb-client-row { grid-template-columns: 34px minmax(110px, 1fr) minmax(130px, 190px) 104px; gap: 10px; }
+  .wb-client-row { grid-template-columns: 34px minmax(0, 1fr) auto minmax(0, 12rem) auto; gap: var(--s-3); }
   .wb-client-row > .ui-badge { display: none; }
   .pd-row { grid-template-columns: 34px minmax(130px, 1fr) 90px 68px 96px; gap: 12px; }
   .pd-protocol { display: none; }
@@ -788,10 +815,12 @@
 }
 
 @media (max-width: 800px) {
-  .wb-client-row { grid-template-columns: 30px minmax(0, 1fr) 104px; }
-  .wb-client-row > .wb-app-icon { grid-row: 1 / 3; }
-  .wb-model-select { grid-column: 2; grid-row: 2; }
-  .wb-client-actions { grid-column: 3; grid-row: 1 / 3; }
+  .wb-client-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .wb-client-row > .wb-app-icon { grid-column: 1; grid-row: 1; }
+  .wb-client-name { grid-column: 2; grid-row: 1; }
+  .wb-client-config { grid-column: 3; grid-row: 1; }
+  .wb-model-select { grid-column: 1 / 3; grid-row: 2; }
+  .wb-client-launch { grid-column: 3; grid-row: 2; }
   .wb-account { grid-template-columns: minmax(0, 1fr) auto; }
   .wb-quota-windows { grid-column: 1 / -1; grid-row: 2; }
   .wb-account-actions { grid-column: 2; grid-row: 1; }
@@ -809,9 +838,14 @@
   .wb-summary { gap: 8px 0; margin-bottom: 14px; }
   .wb-summary > span { padding: 0 14px; font-size: 11px; }
   .wb-summary strong { font-size: 16px; }
-  .wb-client-row { padding: 13px 12px; }
+  .wb-page > .wb-heading, .wb-page > .wb-summary { margin-block-end: var(--s-2); }
+  .wb-page > .wb-heading > .ui-button, .wb-subscription-heading .ui-button { padding-inline: var(--s-2); }
+  .wb-client-row { padding: var(--s-2) var(--s-3); gap: var(--s-2); }
+  .wb-model-select .ui-select { block-size: var(--target); padding-block: 0; white-space: nowrap; }
   .wb-client-settings { padding: 13px 12px; }
   .wb-section-heading { flex-wrap: wrap; }
+  .wb-page > .wb-section-heading { margin-block: var(--s-4) var(--s-2); }
+  .wb-page > .wb-toolbar { margin-block: var(--s-2); }
   .wb-toolbar-meta { display: none; }
   .wb-search { width: 100%; flex: 1 0 100%; }
   .wb-row-feedback { padding-left: 12px; }
@@ -819,12 +853,11 @@
   .pd-row { padding: 13px 12px; }
   .wb-form { padding: 15px; gap: 12px; }
   .wb-dialog > header { padding: 12px 15px; }
-  .lib-resource-row { grid-template-columns: 28px minmax(0, 1fr) 32px 64px; gap: 8px 10px; padding: 13px 12px; }
-  .lib-resource-row > .wb-app-icon { grid-row: 1 / 3; }
-  .lib-resource-row > .lib-name { grid-column: 2; grid-row: 1; }
-  .lib-resource-row > .ui-badge { grid-column: 2; grid-row: 2; }
-  .lib-resource-row > .ui-switch { grid-column: 3; grid-row: 1 / 3; }
-  .lib-resource-row > .lib-actions { grid-column: 4; grid-row: 1 / 3; }
+  .lib-resource-row { grid-template-columns: 28px minmax(0, 1fr) auto; gap: var(--s-2); padding: var(--s-3); }
+  .lib-resource-row > .wb-app-icon { grid-column: 1; grid-row: 1; }
+  .lib-resource-row > .lib-name { grid-column: 2 / -1; grid-row: 1; }
+  .lib-resource-row > .ui-badge { grid-column: 1 / 3; grid-row: 2; }
+  .lib-resource-row > .lib-actions { grid-column: 3; grid-row: 2; }
   .lib-profile-row { grid-template-columns: 28px minmax(0, 1fr); padding: 13px 12px; gap: 10px; }
   .lib-profile-row > .lib-actions { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
   .lib-profile-clients { padding: 0 12px; }
@@ -832,7 +865,7 @@
 }
 
 @media (max-width: 430px) {
-  .wb-client-row { grid-template-columns: 26px minmax(0, 1fr) 92px; gap: 8px; }
+  .wb-client-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .wb-app-icon { width: 28px; height: 30px; }
   .wb-form-grid,
   .wb-client-settings { grid-template-columns: minmax(0, 1fr); }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Check, ChevronDown, ChevronUp, CircleAlert, Clock3, FileJson, FolderSearch, KeyRound, Monitor, Play, Plus, RefreshCw, Save, Search, Square, Terminal, Trash2, Upload } from 'lucide-react'
-import { Badge, Button, Input, Switch } from './components/ui'
+import { Badge, Button, Input, Switch, Select } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, localizedFailure, management, useManagementResource } from './management'
@@ -82,18 +82,19 @@ function ClientRow({ client, summary, index, onChanged }: { client: Client; summ
     <div className="wb-client-row">
       <span className={`wb-app-icon ${client.kind === 'desktop' ? 'is-green' : ''}`}><ProviderIcon id={client.id} name={client.name} /></span>
       <div className="wb-client-name"><strong>{client.name}</strong><small>{client.kind === 'desktop' ? t('ag.desktopApp') : t('ag.cliClient')}<span> · </span>{client.running ? t('ag.running') : client.installed ? t('ag.detected') : t('ag.notDetected')}</small></div>
-      <label className="wb-model-select"><span className="wb-sr-only">{t.format('ag.modelFor', { name: client.name })}</span><select value={model} disabled={!!busy || client.running || client.nativeOnly} onChange={event => { setModel(event.target.value); setStatus('') }}>
+      <div className="wb-client-config">
+        <Button variant="ghost" size="icon" title={t.format('ag.launchSettings', { name: client.name })} aria-label={t.format('ag.launchSettings', { name: client.name })} aria-expanded={expanded} disabled={!!busy} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
+        <Switch checked={attached} aria-label={t.format('ag.attachGateway', { name: client.name })} disabled={!!busy || client.running || client.nativeOnly} onCheckedChange={next => void toggle(next)} />
+      </div>
+      <div className="wb-model-select"><Select aria-label={t.format('ag.modelFor', { name: client.name })}
+        value={model} disabled={!!busy || client.running || client.nativeOnly} onChange={event => { setModel(event.target.value); setStatus('') }}>
         <option value="">{mode === 'gateway' ? t('ag.selectGatewayModel') : t('ag.defaultModel')}</option>
         {model && !availableModels.some(row => row.id === model) && <option value={model}>{t.format('ag.currentConfig', { model })}</option>}
         {availableModels.map(row => <option key={row.id} value={row.id}>{row.name || row.id}</option>)}
-      </select></label>
+      </Select></div>
       <Badge tone={client.running ? 'success' : 'neutral'} dot={!!client.running}>{client.running ? t('ag.running') : mode === 'gateway' ? t('ag.thirdPartyApi') : t('ag.nativeConfig')}</Badge>
-      <div className="wb-client-actions">
-        <Button variant="ghost" title={t.format('ag.launchSettings', { name: client.name })} aria-label={t.format('ag.launchSettings', { name: client.name })} aria-expanded={expanded} disabled={!!busy} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</Button>
-        {client.running ? <Button variant="outline" disabled={!!busy} busy={busy === 'stop'} onClick={() => void run('stop')}><Square size={13} />{t('ag.stop')}</Button>
-          : <Button disabled={!!busy || !executable.trim() || (mode === 'gateway' && !model)} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
-        <Switch checked={attached} aria-label={t.format('ag.attachGateway', { name: client.name })} disabled={!!busy || client.running || client.nativeOnly} onCheckedChange={next => void toggle(next)} />
-      </div>
+      {client.running ? <Button className="wb-client-launch" variant="outline" disabled={!!busy} busy={busy === 'stop'} onClick={() => void run('stop')}><Square size={13} />{t('ag.stop')}</Button>
+        : <Button className="wb-client-launch" disabled={!!busy || !executable.trim() || (mode === 'gateway' && !model)} busy={busy === 'launch'} onClick={() => void run('launch')}><Play size={14} />{t('ag.start')}</Button>}
     </div>
     {expanded && <form className="wb-client-settings" onSubmit={event => { event.preventDefault(); void run('save') }}>
       {/* 参照 magpie 的 agent 行：主界面只表达"接入/不接入"与用哪个模型；

@@ -308,6 +308,7 @@ test('native account UI runs through actual standalone APIs and persists account
         await pageListRefresh.click()
         const retry = aeliosStatus.getByRole('button', { name: '重试此包', exact: true })
         await retry.waitFor({ state: 'visible' })
+        await retry.getByText('重试此包', { exact: true }).waitFor({ state: 'visible' })
         await waitForPageList()
         await aeliosAction.waitFor()
         await pageAction('middleware-respire-memory').waitFor()
@@ -598,26 +599,24 @@ test('native account UI runs through actual standalone APIs and persists account
     await page.getByRole('button', { name: '开始登录', exact: true }).click()
     await page.getByText('登录完成', { exact: true }).waitFor()
     await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).last().click()
-    const accountFilter = page.getByLabel('按账号筛选模型', { exact: true })
-    await page.waitForFunction(() => document.querySelector('select[aria-label="按账号筛选模型"]')?.options.length === 2)
+    const accountRows = page.locator('[data-native-account]')
+    await page.waitForFunction(() => document.querySelectorAll('[data-native-account]').length === 2)
     await page.setViewportSize({ width: 390, height: 844 })
-    const secondAccount = await accountFilter.locator('option').nth(1).getAttribute('value')
-    await accountFilter.focus()
-    await page.keyboard.press('ArrowDown')
-    if (await accountFilter.evaluate(control => control.matches(':open'))) {
-      // The customizable picker keeps the old value until a choice is committed.
-      await page.keyboard.press('End')
-      await page.keyboard.press('Enter')
-    }
-    await page.waitForFunction(value => document.querySelector('select[aria-label="按账号筛选模型"]')?.value === value, secondAccount)
-    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '按账号筛选模型')
-    assert.equal(await accountFilter.inputValue(), secondAccount, 'keyboard account switch must retain focus on the account filter')
-    const firstAccount = page.locator('[data-native-account]').first()
+    const firstAccount = accountRows.first()
+    const secondAccountRow = accountRows.last()
     const firstAccountId = await firstAccount.getAttribute('data-native-account')
+    const secondAccount = await secondAccountRow.getAttribute('data-native-account')
     assert.notEqual(firstAccountId, secondAccount)
-    await firstAccount.press('Enter')
-    assert.equal(await accountFilter.inputValue(), firstAccountId)
-    assert.equal(await firstAccount.evaluate(element => document.activeElement === element), true, 'account buttons keep their own focus')
+    for (const [control, id] of [[secondAccountRow, secondAccount], [firstAccount, firstAccountId]]) {
+      await control.focus()
+      await control.press('Enter')
+      await page.waitForFunction(value => document.querySelector('[data-native-account-models]')?.getAttribute('data-native-account-models') === value, id)
+      assert.equal(await control.getAttribute('aria-pressed'), 'true')
+      assert.equal(await accountRows.filter({ visible: true }).count(), 2)
+      assert.equal(await page.locator('[data-native-account][aria-pressed=true]').count(), 1)
+      assert.equal(await control.evaluate(element => document.activeElement === element), true, 'keyboard account switch keeps its focus')
+    }
+    assert.equal(await page.getByLabel('按账号筛选模型', { exact: true }).count(), 0, 'account identity and model scope use a single chooser')
     await t.test('a disabled native provider blocks model, quota and authorization requests for ready accounts', async () => {
       await page.getByText('Fixture One', { exact: true }).waitFor()
       await page.getByRole('button', { name: '使用工具', exact: true }).waitFor()
@@ -651,7 +650,8 @@ test('native account UI runs through actual standalone APIs and persists account
         assert.ok(closedChannel.accounts.every(account => account.enabled === true && account.state === 'ready'),
           'fixture closes the provider while keeping its actual authorized accounts ready')
         await lastAccount.click()
-        assert.equal(await accountFilter.inputValue(), secondAccount)
+        assert.equal(await lastAccount.getAttribute('aria-pressed'), 'true')
+        assert.equal(await detail.locator('[data-native-account-models]').getAttribute('data-native-account-models'), secondAccount)
         for (const button of [usage, models, renewal]) {
           await button.scrollIntoViewIfNeeded()
           await button.click({ force: true })
@@ -659,7 +659,7 @@ test('native account UI runs through actual standalone APIs and persists account
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         assert.deepEqual(requests, [], 'switching ready accounts and clicking must not request operations from a disabled provider')
 
-        for (const control of [usage, models, renewal, accountFilter, saveModels]) {
+        for (const control of [usage, models, renewal, saveModels]) {
           assert.equal(await control.evaluate(element => element.hasAttribute('disabled')), true)
           assert.equal(await control.getAttribute('aria-disabled'), 'true')
           assert.equal(await control.evaluate(element =>
@@ -692,7 +692,9 @@ test('native account UI runs through actual standalone APIs and persists account
     await page.getByRole('button', { name: temporaryAccount, exact: false }).click()
     await page.getByRole('button', { name: '移除账户', exact: true }).click()
     await page.getByRole('button', { name: '确认', exact: true }).click()
-    await page.getByRole('heading', { name: 'Synthetic UI account', exact: true }).waitFor()
+    const remainingAccount = page.locator('[data-native-account][aria-pressed=true]')
+    await remainingAccount.getByText('Synthetic UI account', { exact: true }).waitFor()
+    assert.equal(await page.locator('[data-native-account]').count(), 1)
     await page.getByRole('button', { name: '使用工具', exact: true }).waitFor()
     const runSearch = async (separator, siteValues) => {
       await page.getByRole('button', { name: '使用工具', exact: true }).click()
@@ -726,7 +728,7 @@ test('native account UI runs through actual standalone APIs and persists account
     await page.getByRole('button', { name: '读取额度', exact: true }).click()
     await page.getByText('当前身份无权执行此操作。', { exact: true }).waitFor()
     assert.equal(await usageResult.count(), 0)
-    assert.equal(await page.getByRole('heading', { name: 'Synthetic UI account', exact: true }).count(), 1)
+    assert.equal(await page.locator('[data-native-account][aria-pressed=true]').getByText('Synthetic UI account', { exact: true }).count(), 1)
     assert.ok(!(await page.locator('body').textContent()).includes('fixture permission failure in English'))
     usageOverride = undefined
     await page.getByRole('button', { name: '签到', exact: true }).click()
@@ -737,7 +739,7 @@ test('native account UI runs through actual standalone APIs and persists account
     await t.test('detail focus loops at 1024 and returns to the stable row across breakpoints', async () => {
       const row = page.locator('[data-detail-source]').filter({ hasText: 'Synthetic native UI' })
       await page.setViewportSize({ width: 1024, height: 768 })
-      const sheet = page.locator('dialog.ui-detail-dialog[open]')
+      const sheet = page.locator('dialog.ui-detail-dialog:modal')
       await sheet.waitFor()
       const focusable = sheet.locator('button:visible:not(:disabled), a[href]:visible, select:visible:not(:disabled), input:visible:not(:disabled)')
       const first = focusable.first(), last = focusable.last()
@@ -771,7 +773,7 @@ test('native account UI runs through actual standalone APIs and persists account
       await offlineCache.waitFor({ state: 'attached' })
       const cacheTime = Date.parse(await offlineCache.getAttribute('datetime'))
       assert.ok(cacheTime <= Date.now() && cacheTime > Date.now() - 120000, 'offline cache retains a real last-read time')
-      assert.equal(await page.getByRole('heading', { name: 'Synthetic UI account', exact: true }).count(), 1)
+      assert.equal(await page.locator('[data-native-account][aria-pressed=true]').getByText('Synthetic UI account', { exact: true }).count(), 1)
     } finally { await context.setOffline(false) }
     const screenshot = process.env.OFM_NATIVE_UI_SCREENSHOT
     if (screenshot) await page.screenshot({ path: path.resolve(screenshot), fullPage: true })
@@ -877,7 +879,7 @@ test('native account UI runs through actual standalone APIs and persists account
     await again.getByRole('button', { name: '连接', exact: true }).click()
     await again.getByRole('link', { name: '原生账户', exact: true }).click()
     await again.locator('[data-detail-source]').filter({ hasText: 'Synthetic native UI' }).click()
-    await again.getByRole('heading', { name: 'Synthetic UI account', exact: true }).waitFor()
+    await again.locator('[data-native-account][aria-pressed=true]').getByText('Synthetic UI account', { exact: true }).waitFor()
     assert.equal(await again.getByLabel('仅所选模型', { exact: true }).isChecked(), true)
     await again.getByRole('button', { name: '停用账户', exact: true }).click()
     await again.getByRole('button', { name: '启用账户', exact: true }).waitFor()

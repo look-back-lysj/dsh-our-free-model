@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
 import { ArrowRight, Check, CircleAlert, FlaskConical, ListRestart, RefreshCw, Save, Search, Settings2, Trash2 } from 'lucide-react'
-import { Badge, Button, Input, Switch } from './components/ui'
+import { Badge, Button, Input, Select, Switch } from './components/ui'
 import { ProviderIcon } from './components/provider-icon'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, localizedFailure, management, useManagementResource } from './management'
@@ -125,7 +125,10 @@ export function Providers({ active, host }: { active: boolean; host: Host }) {
       <Button variant="outline" title={t('pd.refresh')} aria-label={t('pd.refresh')} disabled={loading || !!selected} busy={loading} onClick={() => void reload()}><RefreshCw size={15} /><span>{t('action.refresh')}</span></Button></header>
     <div className="wb-summary"><span><strong>{data ? registry.length : '—'}</strong> {t('pd.all')}</span><span><i className="wb-dot" /><strong>{data ? totalConnected : '—'}</strong> {t('pd.connected')}</span><span><strong>{data ? registry.length - totalConnected : '—'}</strong> {t('pd.disconnected')}</span></div>
     <div className="wb-toolbar"><label className="wb-search"><Search size={16} /><Input aria-label={t('pd.search')} value={search} placeholder={t('pd.searchPlaceholder')} onChange={event => setSearch(event.target.value)} /></label>
-      <select aria-label={t('pd.category')} value={category} onChange={event => setCategory(event.target.value)}><option value="all">{t('pd.allCategories')}</option>{categories.map(value => <option key={value} value={value}>{value}</option>)}</select>
+      <Select aria-label={t('pd.category')} value={category} onChange={event => setCategory(event.target.value)}>
+        <option value="all">{t('pd.allCategories')}</option>
+        {categories.map(value => <option key={value} value={value}>{value}</option>)}
+      </Select>
       <div className="wb-segments" aria-label={t('pd.status')}>{[['all', t('pd.allStatus')], ['connected', t('pd.connected')], ['pending', t('pd.disconnected')]].map(([id, name]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{name}</button>)}</div></div>
     {error && <div className="wb-feedback wb-error" role="alert"><CircleAlert size={16} /><span>{error}</span><Button variant="outline" disabled={loading} onClick={() => void reload()}>{t('action.retry')}</Button></div>}
     <div className="wb-list-caption"><span>{t.format('pd.count', { n: rows.length })}</span><span>{t('pd.columns')}</span></div>

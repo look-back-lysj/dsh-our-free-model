@@ -163,8 +163,8 @@ function channelDirectory<T extends { id: string; name: string; org: string }>(
   }
 }
 
-function statusName(state: ReturnType<typeof channelState>, loading = false) {
-  if (state === 'unknown') return loading ? t('cb.reading') : connectionText('状态未知', 'Status unknown')
+function statusName(state: ReturnType<typeof channelState>) {
+  if (state === 'unknown') return connectionText('状态未知', 'Status unknown')
   return t(state === 'closed' ? 'cb.closed' : state === 'connected' ? 'cb.connected' : 'cb.pending')
 }
 
@@ -429,7 +429,9 @@ export function ChannelBrowser({ rpc, summary, online }: { rpc: Rpc; summary: Su
         { id: 'connected', label: t('cb.connected') + ' ' + counts.connected, disabled: reading },
         { id: 'pending', label: t('cb.pending') + ' ' + counts.pending, disabled: reading },
       ]} />
-      <span className="s2-connection-muted" aria-live="polite">{t.format('cb.resultCount', { n: rows.length })}</span>
+      <span className={search.trim() || filter !== 'all' ? 's2-channel-result s2-connection-muted' : 'ui-sr-only'} aria-live="polite">
+        {t.format('cb.resultCount', { n: rows.length })}
+      </span>
     </div>
     {rows.length ? <div className="s2-channel-rows" aria-label={connectionText('账号渠道', 'Account channels')}>
       {rows.map(({ provider, state, accounts, models }) => <ListDetailRow key={provider.id} itemId={provider.id}
@@ -437,16 +439,16 @@ export function ChannelBrowser({ rpc, summary, online }: { rpc: Rpc; summary: Su
         selected={selected === provider.id} onSelect={select}
         meta={<><span>{t('cb.accounts')} <strong>{accounts ?? '—'}</strong></span>
           <span>{t('cb.models')} <strong>{models ?? '—'}</strong></span></>}
-        status={<><Badge tone={state === 'connected' ? 'success' : state === 'unknown' ? 'warning' : 'neutral'}>{statusName(state, reading)}</Badge>
+        status={<><Badge tone={state === 'connected' ? 'success' : state === 'unknown' ? 'warning' : 'neutral'}>{reading && state === 'unknown' ? '—' : statusName(state)}</Badge>
           <span className="s2-channel-row-action">{state === 'connected' || state === 'closed' ? t('cb.manage') : t('cb.connect')}<ArrowRight size={14} aria-hidden="true" /></span></>} />)}
-    </div> : <StateSlot kind="empty" title={t('cb.noMatch')} detail={t('cb.noMatchHint')}
+    </div> : <StateSlot kind="empty" scope="row" className="s2-channel-empty" title={t('cb.noMatch')} detail={t('cb.noMatchHint')}
       actions={<Button variant="outline" onClick={() => { setSearch(''); setFilter('all'); searchInput.current?.focus() }}>{t('cb.resetFilters')}</Button>} />}
   </>
   return <>
-    {!online && <ConnectionReadProblem scope="row" title={connectionText('无法读取渠道状态', 'Could not read channel status')}
-      error={directory.error} online={online} lastSuccessAt={directory.lastSuccessAt} />}
-    {permission !== 401 && <>
-      {online && <div className="s2-directory-read-slot" data-channel-read="directory">
+    {permission !== 401 && <div className="s2-channel-overview">
+      {!online && <ConnectionReadProblem scope="row" title={connectionText('无法读取渠道状态', 'Could not read channel status')}
+        error={directory.error} online={online} lastSuccessAt={directory.lastSuccessAt} />}
+      {online && <div className="s2-directory-read-slot" data-channel-read="directory" data-problem={directory.error != null || undefined}>
         <div><strong>{directory.error != null ? connectionText('无法读取渠道状态', 'Could not read channel status')
           : connectionText('渠道状态', 'Channel status')}</strong>
           <p className="s2-directory-read-message s2-connection-muted" role="status" title={directoryMessage}>{directoryMessage}</p>
@@ -466,11 +468,11 @@ export function ChannelBrowser({ rpc, summary, online }: { rpc: Rpc; summary: Su
         </dl>
         <DailyCheckin rpc={rpc} online={online} />
       </div>
-      {canShowDirectory && <ListDetailLayout list={list} onClose={() => select(null)} fallbackFocus={focusSearch}
-        className="s2-channel-layout"
-        detail={selectedProvider ? { id: selectedProvider.id, title: providerText(selectedProvider, 'name'),
-          content: <ProviderDetail key={selectedProvider.id} provider={selectedProvider} status={directory.value?.[selectedProvider.id]}
-            rpc={rpc} online={online} onChanged={onChanged} onRead={onRead} /> } : null} />}
-    </>}
+    </div>}
+    {canShowDirectory && <ListDetailLayout list={list} onClose={() => select(null)} fallbackFocus={focusSearch}
+      className="s2-channel-layout"
+      detail={selectedProvider ? { id: selectedProvider.id, title: providerText(selectedProvider, 'name'),
+        content: <ProviderDetail key={selectedProvider.id} provider={selectedProvider} status={directory.value?.[selectedProvider.id]}
+          rpc={rpc} online={online} onChanged={onChanged} onRead={onRead} /> } : null} />}
   </>
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Check, ExternalLink, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
-import { Badge, Button, Field, FieldGroup, InlineNotice, Input, ListDetailRow, PageHeader, Select, StateSlot } from './components/ui'
+import { Badge, Button, Field, FieldGroup, InlineNotice, Input, ListDetailRow, PageHeader, Select, Spinner, StateSlot } from './components/ui'
 import { Dialog } from './components/dialog'
 import { ListDetailLayout, WorkbenchDialog } from './components/workbench-dialog'
 import { management, failureMessage, localizedServerText } from './management'
@@ -165,6 +165,13 @@ function restoreNativeFocus(element: HTMLElement | null | undefined, reveal = fa
   if (reveal || rect.top < top + 4 || rect.bottom > window.innerHeight - 4) {
     element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
   }
+}
+
+function NativeReading({ title }: { title: string }) {
+  return <div className="native-reading" role="status">
+    <Spinner aria-hidden="true" />
+    <span>{title}</span>
+  </div>
 }
 
 function NativeMiddlewareStatus({ host, connection }: { host: Host; connection: NativeConnection }) {
@@ -335,7 +342,10 @@ function NativeMiddlewareStatus({ host, connection }: { host: Host; connection: 
   const manager = status?.packagesManager
   const inventory = packageInventory(status)
   const entries = [...inventory.values()].filter(({ id }) => middlewareNames[id] || packages[id]?.pages.length || packages[id]?.error)
-  const market = () => host.navigate('plugins')
+  const marketAction = <Button variant="ghost" onClick={() => host.navigate('plugins')}>
+    {text('在扩展市场查看安装与更新', 'See installation and updates in the extension marketplace')}
+  </Button>
+  const empty = status && !readingPages && !entries.length
   return <section className="native-middleware-status" aria-labelledby="native-middleware-status-title">
     <div className="native-section-heading">
       <h2 ref={heading} tabIndex={-1} id="native-middleware-status-title">{text('中间件状态', 'Middleware status')}</h2>
@@ -349,7 +359,7 @@ function NativeMiddlewareStatus({ host, connection }: { host: Host; connection: 
     {(offline || reconnecting) && !statusIssue?.denied && <StateSlot kind="offline" className="native-middleware-connection"
       title={offline ? text('中间件连接离线', 'Middleware connection is offline') : reconnectTitle(Boolean(statusIssue) && !readingStatus)}
       lastSuccessAt={statusAt} />}
-    {readingStatus && !status && <StateSlot kind="loading" title={text('正在读取宿主状态…', 'Reading host status…')} />}
+    {readingStatus && !status && <NativeReading title={text('正在读取宿主状态…', 'Reading host status…')} />}
     {statusIssue && <StateSlot {...issueState(statusIssue.denied)}
       title={text('无法读取中间件状态', 'Middleware status could not be read')} detail={<>
         {statusIssue.message}
@@ -378,42 +388,45 @@ function NativeMiddlewareStatus({ host, connection }: { host: Host; connection: 
             if (document.activeElement === button || document.activeElement === document.body) restoreNativeFocus(rows.current.get(row.id))
           })
         }
-        return <li className="native-middleware-row" key={row.id} data-native-package={row.id}>
+        const pages = discoverable ? snapshot?.pages ?? [] : []
+        const issue = discoverable ? snapshot?.error : undefined
+        return <li className="native-middleware-row" key={row.id} data-native-package={row.id}
+          data-has-entries={pages.length > 0 || undefined} aria-busy={snapshot?.loading || undefined}>
           <div className="native-package-summary">
-            <div>
-              <h3 tabIndex={-1} ref={node => { if (node) rows.current.set(row.id, node); else rows.current.delete(row.id) }}>{middlewareNames[row.id] ?? row.id}</h3>
-              <code>{row.id}</code>
-            </div>
-            <span className="native-package-version">{text('版本', 'Version')} {row.version ?? text('未知', 'Unknown')}</span>
-            <Badge tone={row.enabled === false ? 'neutral' : row.enabled ? 'success' : 'warning'}>{row.enabled === false ? stateName('disabled') :
-              row.enabled ? text('已启用', 'Enabled') : stateName('unknown')}</Badge>
+            <h3 tabIndex={-1} ref={node => { if (node) rows.current.set(row.id, node); else rows.current.delete(row.id) }}>{middlewareNames[row.id] ?? row.id}</h3>
+            <code>{row.id}</code>
           </div>
-          <div className="native-package-readout" aria-busy={snapshot?.loading || undefined}>
-            <div className="native-package-feedback">
-              {discoverable && snapshot?.error ? <StateSlot {...issueState(snapshot.denied)} scope="row"
-                title={text('设置入口读取失败', 'Settings entries could not be read')}
-                detail={snapshot.denied ? text('当前身份无法查看此包。', 'Your role cannot view this package.')
-                  : snapshot.readAt ? text('保留上次读取的入口。', 'Showing previously loaded entries.')
-                    : text('请检查宿主后重试。', 'Check the native host and retry.')} />
-                : <p className="native-note">{!discoverable ? text('当前没有可用的设置入口。', 'No settings entries are currently available.')
-                  : snapshot?.loading || readingPages && !snapshot ? text('正在读取设置入口…', 'Loading settings entries…')
-                    : snapshot?.pages.length ? text('设置页在隔离视图中打开。', 'Settings open in an isolated view.')
-                      : text('此包未提供设置入口。', 'This package has no settings entries.')}</p>}
+          <div className="native-package-tail">
+            <div className="native-package-meta">
+              <span className="native-package-version">{text('版本', 'Version')} {row.version ?? text('未知', 'Unknown')}</span>
+              <Badge tone={row.enabled === false ? 'neutral' : row.enabled ? 'success' : 'warning'}>{row.enabled === false ? stateName('disabled') :
+                row.enabled ? text('已启用', 'Enabled') : stateName('unknown')}</Badge>
             </div>
-            {discoverable && <div className="native-package-actions">
-              <div className="native-package-links">
-                {snapshot?.pages.map(page => <Button key={pageKey(page)} variant="outline" disabled={!canOpen(page)} data-native-entry={pageKey(page)}
-                  aria-label={text('打开设置页', 'Open settings page') + ' · ' + row.id + ' / ' + page.descriptor.title}
-                  onClick={event => openView(page, event.currentTarget)}>
-                  <span className="native-entry-label">{page.descriptor.title}</span><ExternalLink size={14} aria-hidden="true" />
-                </Button>)}
+            {pages.length > 0 && <div className="native-package-links">{pages.map(page =>
+              <Button key={pageKey(page)} variant="outline" disabled={!canOpen(page)} data-native-entry={pageKey(page)}
+                title={page.descriptor.title}
+                aria-label={text('打开设置页', 'Open settings page') + ' · ' + row.id + ' / ' + page.descriptor.title}
+                onClick={event => openView(page, event.currentTarget)}>
+                <span className="native-entry-label">{page.descriptor.title}</span><ExternalLink size={14} aria-hidden="true" />
+              </Button>)}</div>}
+          </div>
+          <div className="native-package-feedback">
+            {issue ? <>
+              <div role="alert" data-state={snapshot?.denied ? 'permission' : 'error'}>
+                <strong>{text('设置入口读取失败', 'Settings entries could not be read')}</strong>
+                <span>{snapshot?.denied ? text('当前身份无法查看此包。', 'Your role cannot view this package.')
+                  : snapshot?.readAt ? text('保留上次读取的入口。', 'Showing previously loaded entries.')
+                    : text('请检查宿主后重试。', 'Check the native host and retry.')}</span>
+                <span className="ui-sr-only" id={'native-package-error-' + row.id}>{issue}</span>
               </div>
-              {snapshot?.error && <Button className="native-package-retry" variant="outline" title={snapshot.error}
-                aria-describedby={`native-package-error-${row.id}`} busy={snapshot.loading} onClick={event => void retry(event.currentTarget)}>
-                {text('重试此包', 'Retry')}
-              </Button>}
-              {snapshot?.error && <span className="ui-sr-only" id={`native-package-error-${row.id}`}>{snapshot.error}</span>}
-            </div>}
+              <Button className="native-package-retry" variant="outline" aria-describedby={'native-package-error-' + row.id}
+                busy={snapshot?.loading} onClick={event => void retry(event.currentTarget)}>
+                {text('重试此包', 'Retry this package')}
+              </Button>
+            </> : <p>{!discoverable ? text('当前没有可用的设置入口。', 'No settings entries are currently available.')
+                : snapshot?.loading || readingPages && !snapshot ? text('正在读取设置入口…', 'Loading settings entries…')
+                  : pages.length ? text('设置页在隔离视图中打开。', 'Settings open in an isolated view.')
+                    : text('此包未提供设置入口。', 'This package has no settings entries.')}</p>}
           </div>
         </li>
       })}
@@ -440,9 +453,9 @@ function NativeMiddlewareStatus({ host, connection }: { host: Host; connection: 
         </Button>
       </div>}
     </section>}
-    {status && !readingPages && !entries.length && <StateSlot kind="empty" title={text('暂无中间件或扩展设置入口', 'No middleware or extension settings entries')} />}
-    {status && <div className="native-actions"><Button variant="ghost" onClick={market}>
-      {text('在扩展市场查看安装与更新', 'See installation and updates in the extension marketplace')}</Button></div>}
+    {empty ? <StateSlot kind="empty" scope="row" className="native-middleware-empty"
+      title={text('暂无中间件或扩展设置入口', 'No middleware or extension settings entries')} actions={marketAction} />
+      : status && <div className="native-actions">{marketAction}</div>}
   </section>
 }
 
@@ -819,13 +832,9 @@ function toolName(tool: NativeTool) {
   return `工具（${tool.id}）`
 }
 
-function AccountIdentity({ account }: { account: NativeAccount }) {
+function AccountAvailability({ account }: { account: NativeAccount }) {
   const available = account.enabled && account.state === 'ready'
   return <>
-    <div className="native-section-heading native-account-identity">
-      <div><h4>{account.label}</h4>{account.maskedHint && <p>{account.maskedHint}</p>}</div>
-      <Badge tone={available ? 'success' : 'neutral'}>{account.enabled ? stateName(account.state) : stateName('disabled')}</Badge>
-    </div>
     {account.error && <InlineNotice tone="error" role="alert">{localizedServerText(account.error.code || account.error.message, 'manage.failed')}</InlineNotice>}
     {!available && <p className="native-note" id="native-account-availability">{!account.enabled
       ? text('启用账户后可登录、读取模型和额度。', 'Enable this account to sign in and load models and usage.')
@@ -833,9 +842,9 @@ function AccountIdentity({ account }: { account: NativeAccount }) {
   </>
 }
 
-function NativeAccountPanel({ channel, account, host, offline, onChanged, onLogin, onAccountFilter, accountFilterRef }: {
+function NativeAccountPanel({ channel, account, host, offline, onChanged, onLogin }: {
   channel: NativeChannel; account: NativeAccount; host: Host; offline: boolean; onChanged(): Promise<void>
-  onLogin(account?: NativeAccount): void; onAccountFilter(value: string): void; accountFilterRef: { current: HTMLSelectElement | null }
+  onLogin(account?: NativeAccount): void
 }) {
   const [models, setModels] = useState<NativeModel[]>([]), [usage, setUsage] = useState<NativeUsage>()
   const [mode, setMode] = useState(account.modelAllowlist?.length ? 'selected' : 'all'), [selected, setSelected] = useState(account.modelAllowlist ?? [])
@@ -963,19 +972,13 @@ function NativeAccountPanel({ channel, account, host, offline, onChanged, onLogi
 
   return <>
     <AuthCapabilities channel={channel} offline={offline} busy={!!busy} account={account} onLogin={onLogin} />
-    <section className="native-detail-section native-models" aria-labelledby="native-models-title">
+    <section className="native-detail-section native-models" aria-labelledby="native-models-title" data-native-account-models={activeAccountKey}>
       <h3 id="native-models-title">{text('模型与额度', 'Models and usage')}</h3>
       {providerDisabled && <p className="native-note" id={providerRestriction}>
         {text('此原生提供方已关闭。重新启用后可读取额度、管理模型和刷新授权。',
           'This native provider is disabled. Re-enable it to read quotas, manage models, or refresh authorization.')}
       </p>}
       <FieldGroup label={text('账户模型', 'Account models')}>
-        <Field label={text('筛选账号', 'Filter by account')} describedBy={providerRestriction}>{props =>
-          <Select {...props} ref={accountFilterRef} aria-label={text('按账号筛选模型', 'Filter models by account')}
-            disabled={providerDisabled} aria-disabled={providerDisabled || undefined}
-            value={activeAccountKey} onChange={event => { if (!providerDisabled) onAccountFilter(event.target.value) }}>
-            {channel.accounts.map(row => <option key={accountKey(row.accountRef)} value={accountKey(row.accountRef)}>{row.label}</option>)}
-          </Select>}</Field>
         <div className="native-actions">
           <Button variant="outline" disabled={!writable || !available} busy={!providerDisabled && busy === 'models'}
             aria-describedby={providerRestriction}
@@ -1158,7 +1161,6 @@ export function NativeAccounts({ host }: { host: Host }) {
   recoveryRef.current = recovery
   const [verifiedRecovery, setVerifiedRecovery] = useState(0)
   const reconnecting = !offline && recovery !== verifiedRecovery
-  const accountFilterRef = useRef<HTMLSelectElement>(null), restoreAccountFilterFocus = useRef(false)
   const listHeading = useRef<HTMLHeadingElement>(null)
   const alive = useRef(false), outstanding = useRef<AbortController | undefined>(undefined)
 
@@ -1209,32 +1211,22 @@ export function NativeAccounts({ host }: { host: Host }) {
 
   const channel = channels?.find(row => channelKey(row) === selected)
   const account = channel?.accounts.find(row => accountKey(row.accountRef) === selectedAccount) ?? channel?.accounts[0]
-  const changeAccountFilter = (value: string) => {
-    // Only the select calls this handler. Its picker may still have option focus
-    // while the account change replaces the select with the next account panel.
-    restoreAccountFilterFocus.current = true
-    setSelectedAccount(value)
-  }
   const closeDetail = () => { setLogin(undefined); setSelected(''); setSelectedAccount('') }
   const openDetail = (id: string) => { setLogin(undefined); setSelectedAccount(''); setSelected(id) }
   const startLogin = (account?: NativeAccount) => setLogin({ account })
-  useLayoutEffect(() => {
-    if (!restoreAccountFilterFocus.current) return
-    restoreAccountFilterFocus.current = false
-    restoreNativeFocus(accountFilterRef.current)
-  }, [selectedAccount])
-
   useEffect(() => {
     if (selected && !channel) closeDetail()
   }, [selected, channel])
 
+  const initialLoading = loading && !channels && !offline
   const reloadAction = <Button variant="outline" busy={loading} onClick={() => void reload()}>{text('重试读取', 'Retry reading')}</Button>
   const marketAction = <Button variant="outline" onClick={() => host.navigate('plugins')}>{text('打开扩展市场', 'Open extension marketplace')}</Button>
-  const accountChooser = channel?.accounts.length ? <ul className="native-account-list" aria-label={text('本机账户', 'Local accounts')}>
+  const accountChooser = channel?.accounts.length ? <ul className="native-account-list" aria-labelledby="native-account-heading">
     {channel.accounts.map(row => {
       const key = accountKey(row.accountRef), active = !!account && key === accountKey(account.accountRef)
       return <li key={key}><button type="button" className="native-account-link" data-native-account={key} aria-pressed={active} onClick={() => setSelectedAccount(key)}>
-        <strong>{row.label}</strong><span>{row.enabled ? stateName(row.state) : stateName('disabled')}</span>
+        <span className="native-account-name"><strong>{row.label}</strong>{active && row.maskedHint && <small>{row.maskedHint}</small>}</span>
+        <Badge tone={row.enabled && row.state === 'ready' ? 'success' : 'neutral'}>{row.enabled ? stateName(row.state) : stateName('disabled')}</Badge>
       </button></li>
     })}
   </ul> : null
@@ -1243,21 +1235,23 @@ export function NativeAccounts({ host }: { host: Host }) {
     id: channelKey(channel), title: channel.name,
     content: <div className="native-detail-content" data-native-channel={channelKey(channel)}>
       <div className="native-detail-meta">
-        <code>{channel.packageId} / {channel.providerId}</code>
-        <span>{text('版本', 'Version')} {channel.packageVersion}</span>
         <Badge tone={channel.state === 'ready' ? 'success' : 'neutral'}>{stateName(channel.state)}</Badge>
+        <div className="native-detail-reference">
+          <code>{channel.packageId} / {channel.providerId}</code>
+          <span>{text('版本', 'Version')} {channel.packageVersion}</span>
+        </div>
       </div>
       {channel.error && <InlineNotice tone="error" role="alert">{localizedServerText(channel.error.code || channel.error.message, 'manage.failed')}</InlineNotice>}
-      <section className="native-detail-section">
-        <h3>{text('当前账号', 'Current account')}</h3>
+      <section className="native-detail-section native-accounts-section" aria-labelledby="native-account-heading">
+        <h3 id="native-account-heading">{text('当前账号', 'Current account')}</h3>
         {accountChooser}
-        {account ? <AccountIdentity account={account} /> : <StateSlot kind="empty" title={text('先添加一个账户', 'Add an account to begin')}
+        {account ? <AccountAvailability account={account} /> : <StateSlot kind="empty" title={text('先添加一个账户', 'Add an account to begin')}
           detail={channel.actions.length || channel.packageId === 'tools-search1api'
             ? text('登录后可以查看并使用此渠道提供的工具。', 'Sign in to view and use tools provided by this channel.')
             : text('登录后可以查看此账户可用的模型和额度。', 'Sign in to see models and usage for this account.')} />}
       </section>
       {account ? <NativeAccountPanel key={accountKey(account.accountRef)} channel={channel} account={account}
-        offline={offline || reconnecting} host={host} onChanged={changed} onLogin={startLogin} onAccountFilter={changeAccountFilter} accountFilterRef={accountFilterRef} />
+        offline={offline || reconnecting} host={host} onChanged={changed} onLogin={startLogin} />
         : <AuthCapabilities channel={channel} offline={offline || reconnecting} onLogin={startLogin} />}
       {login && <NativeLogin key={login.account ? accountKey(login.account.accountRef) : channelKey(channel)} channel={channel}
         account={login.account} offline={offline || reconnecting} onClose={() => setLogin(undefined)} onChanged={changed} />}
@@ -1266,7 +1260,7 @@ export function NativeAccounts({ host }: { host: Host }) {
 
   return <div className="native-page" data-testid="native-accounts">
     <PageHeader eyebrow={text('连接', 'Connection')} title={text('原生账户与模型', 'Native accounts and models')}
-      actions={<Button variant="outline" busy={loading} onClick={() => void reload()}>
+      actions={<Button variant="outline" disabled={initialLoading} busy={loading && !initialLoading} onClick={() => void reload()}>
         <RefreshCw size={15} aria-hidden="true" />{text('刷新', 'Refresh')}</Button>} />
     {(offline || reconnecting) && !issue?.denied && <StateSlot kind="offline" className="native-channels-connection"
       title={offline ? lastRead ? text('当前离线，显示缓存的渠道', 'You are offline. Showing cached channels.')
@@ -1279,7 +1273,10 @@ export function NativeAccounts({ host }: { host: Host }) {
       actions={reloadAction} />}
     {catalogIssue && <StateSlot kind="error" title={text('账户操作已完成，模型总览刷新失败', 'Account operation completed. Model catalog refresh failed.')}
       detail={catalogIssue} actions={<Button variant="outline" onClick={() => void refreshCatalog()}>{text('重试总览刷新', 'Retry catalog refresh')}</Button>} />}
-    {loading && !channels && !offline && <StateSlot kind="loading" title={text('正在读取原生渠道…', 'Loading native channels…')} />}
+    {initialLoading && <section className="native-channel-list" aria-labelledby="native-list-title">
+      <h2 id="native-list-title">{text('原生渠道', 'Native channels')}</h2>
+      <NativeReading title={text('正在读取原生渠道…', 'Loading native channels…')} />
+    </section>}
     {!loading && !issue && !offline && channels?.length === 0 && <StateSlot kind="empty"
       title={text('尚无已安装的原生渠道。', 'No native channels are installed.')}
       detail={text('可前往扩展市场安装渠道或查看已有扩展的更新。', 'Visit the extension marketplace to install a channel or check installed extensions for updates.')}

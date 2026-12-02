@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Our Free Model · 独立端控制台 — 用量统计
 
-   六张累计指标卡（错峰入场）、每日趋势图（逐柱生长 + 悬停读数）、
+   累计指标读数、每日趋势图（逐柱生长 + 悬停读数）、
    按模型统计表（冻结首列 + 数字列等宽 + 行悬停）。
 
    这个文件原先 1505 行，叠了「纸面/深海」两套世界观、五层补丁和
@@ -16,17 +16,50 @@
 }
 
 /* ── 累计指标 ─────────────────────────────────────────────────────────────── */
+.usage-browser > .dashboard-heading > div,
+.usage-browser > .dashboard-heading .ui-button-content,
+.usage-metrics .ov-metric,
+.usage-metrics .ov-metric > div:first-child > span,
+.usage-metrics .ov-metric > strong,
+.usage-day > time,
+.usage-trend :is(.card-heading, .usage-window-total, .card-foot) {
+  isolation: isolate;
+  transform: translateZ(0);
+}
 .usage-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--hairline);
+  border: var(--hairline) solid var(--line-2);
+  border-radius: var(--r-md);
+  overflow: clip;
+  background: var(--line-1);
 }
-/* 指标卡复用概览页的 .ov-metric 骨架，这里只补错峰入场 */
 .usage-metrics .ov-metric {
-  animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
+  display: grid;
+  align-content: start;
+  gap: var(--s-1);
+  min-block-size: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-1);
+  box-shadow: none;
 }
-/* 指标卡的内容节奏由 system/overview.css 的 .ov-metric 定义 ——
-   用量页与概览页共用同一张卡，这里不重复声明。 */
+.usage-metrics .ov-metric > div:first-child > span { display: inline-block; }
+.usage-metrics .ov-metric p { margin: 0; color: var(--fg-2); font: var(--type-label); }
+.usage-definitions { display: none; }
+.usage-definitions summary {
+  display: list-item;
+  align-content: center;
+  min-block-size: var(--target);
+  cursor: pointer;
+  color: var(--fg-1);
+  font: var(--type-compact);
+}
+.usage-definitions dl { display: grid; gap: var(--s-2); margin-block: 0 var(--s-2); }
+.usage-definitions dt { color: var(--fg-0); font: var(--type-label); }
+.usage-definitions dd { margin: 0; color: var(--fg-2); font: var(--type-label); }
 
 /* ── 统计范围条 ───────────────────────────────────────────────────────────── */
 .usage-scope {
@@ -87,6 +120,8 @@
   animation: m-rise var(--dur-slow) var(--ease-out-expo) both;
 }
 .usage-trend .channel-filters button {
+  min-block-size: var(--target);
+  min-inline-size: var(--target);
   font-variant-numeric: tabular-nums;
 }
 
@@ -124,6 +159,7 @@
 .usage-trend-chart {
   display: flex;
   align-items: stretch;
+  min-inline-size: calc(var(--usage-period) * 35px);
   height: 188px;
   gap: 8px;
   border-bottom: 1px solid var(--line-1);
@@ -138,7 +174,7 @@
   gap: 8px;
   font-variant-numeric: tabular-nums;
 }
-.usage-day:focus-visible { outline: 2px solid var(--fg-0); outline-offset: 2px; border-radius: var(--r-xs); }
+.usage-day:focus-visible { outline: 2px solid var(--fg-0); outline-offset: -2px; border-radius: var(--r-xs); }
 
 /* 每根柱子的背景是「刻度网格」：只在柱子后面画，不额外占位 */
 .usage-day-track {
@@ -165,13 +201,15 @@
 .usage-day:hover .usage-day-bar { filter: brightness(1.15); }
 .usage-day:hover .usage-day-bar.zero { filter: none; background: var(--line-3); }
 
-.usage-day span {
+.usage-day time {
+  display: inline-block;
   font-family: var(--mono-font);
-  font-size: 9.5px;
-  color: var(--fg-3);
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--fg-1);
   white-space: nowrap;
 }
-.usage-day:hover span { color: var(--fg-1); }
+.usage-day:hover time { color: var(--fg-0); }
 
 .usage-window-empty {
   margin-top: 12px;
@@ -349,21 +387,28 @@
 .usage-pagination > span:first-child { margin-right: auto; color: var(--fg-1); }
 
 /* ── 响应式 ───────────────────────────────────────────────────────────────── */
-@media (max-width: 1200px) {
-  .usage-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-@media (max-width: 950px) {
-  .usage-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-}
-
 @media (max-width: 700px) {
-  .usage-metrics { gap: 9px; }
-  .usage-metrics .ov-metric { padding: 12px 13px; }
-  .usage-metrics .ov-metric strong { font-size: 23px; }
-  .usage-scope { gap: 5px 12px; font-size: 10.5px; }
-  .usage-scope > span + span { padding-left: 12px; }
-  .usage-trend-chart { height: 156px; gap: 6px; }
+  .usage-browser { gap: var(--s-3); }
+  .usage-browser > .dashboard-heading { margin-block-end: 0; }
+  .usage-browser > .dashboard-heading > .ui-button { flex: none; padding-inline: var(--s-2); }
+  .usage-metrics .ov-metric { padding: var(--s-2); }
+  .usage-metrics .ov-metric strong { font: var(--type-h3); font-variant-numeric: tabular-nums; }
+  .usage-metrics .ov-metric :is(p, .ov-metric-icon) { display: none; }
+  .usage-definitions { display: block; }
+  .usage-browser > .usage-trend { padding: var(--s-3); }
+  .usage-trend .card-heading { gap: var(--s-2); margin-block-end: var(--s-2); }
+  .usage-trend .channel-filters { flex-wrap: nowrap; }
+  .usage-scope { gap: var(--s-1) var(--s-2); font: var(--type-label); }
+  .usage-scope > span:first-child { flex-basis: 100%; }
+  .usage-scope > span + span { padding-inline-start: 0; border-inline-start: 0; }
+  .usage-trend-scroll { margin-block-start: var(--s-2); padding-inline: 0; }
+  .usage-trend-chart {
+    min-inline-size: max(100%, calc(100% / 7 * var(--usage-period)));
+    height: 100px;
+    gap: var(--s-1);
+  }
+  .usage-day { gap: var(--s-1); }
+  .usage-window-total { margin-block-start: 0; }
   .usage-window-total strong { font-size: 25px; }
   .usage-model-search { flex-basis: 100%; max-width: none; }
   .usage-pagination { gap: 7px; }
@@ -372,7 +417,8 @@
 }
 
 @media (max-width: 430px) {
-  .usage-metrics { grid-template-columns: minmax(0, 1fr); }
+  .usage-browser { gap: var(--s-2); }
+  .usage-trend-chart { height: 84px; }
   .usage-pagination > .ui-button { flex: 1; }
 }
 

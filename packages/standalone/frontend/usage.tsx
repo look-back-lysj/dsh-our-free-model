@@ -87,29 +87,33 @@ export function Usage({ stats, host, active, statsStale }: { stats: Stats; host:
     <div className="usage-scope"><span>{t('use.scopeNote')}</span>
       <span>{t('use.requestFailures')} <strong data-testid="usage-request-failures">{number(stats.requestFailures)}</strong></span>
       <span>{t('use.reasoningTokens')} <strong>{number(stats.grand.reasoning)}</strong></span></div>
-    {(stats.logicalEstimated || stats.requestFailuresEstimated) && <p className="usage-estimated" role="note">
-      <CircleAlert size={15} /><span>{t('use.estimateNote')}
-        {stats.logicalEstimated && t('use.estimateTurns')}
-        {stats.requestFailuresEstimated && t('use.estimateFailures')}
-        {t('use.estimateFoot')}</span></p>}
     <Card className="usage-trend">
       <div className="card-heading"><div><h2>{t('use.chartTitle')}</h2><p>{t.format('use.chartSub', { n: period })}</p></div>
         <div className="channel-filters" role="group" aria-label={t('use.rangeAria')}>{[7, 14, 30].map(count =>
           <button key={count} aria-pressed={period === count} onClick={() => setPeriod(count)}>{t.format('use.days', { n: count })}</button>)}</div>
       </div>
       <div className="usage-window-total"><strong data-testid="usage-window-total">{number(windowTotal)}</strong><span>{t('use.windowTotal')}</span></div>
-      <p className="usage-scroll-hint">{t('use.scrollHint')}</p>
-      <div className="usage-trend-scroll"><div className="usage-trend-chart" style={{ minWidth: period * 35 }}
+      <div className="usage-trend-scroll"><div className="usage-trend-chart" style={{ '--usage-period': period } as React.CSSProperties}
         role="img" aria-label={t.format('use.trendAria', { n: period, days: days.map(day => `${day.day} ${number(day.total)}`).join('；') })}>
         {days.map(day => <div className="usage-day" key={day.day} tabIndex={0} title={t.format('use.dayTitle', { day: day.day, tokens: number(day.total) })}
           aria-label={t.format('use.dayAria', { day: day.day, tokens: number(day.total) })}>
           <div className="usage-day-track"><div className={`usage-day-bar ${day.total ? '' : 'zero'}`} style={{ height: `${Math.max(1, day.total / max * 100)}%` }} /></div>
-          <span>{day.day.slice(5).replace('-', '/')}</span>
+          <time dateTime={day.day}>{day.day.slice(5).replace('-', '/')}</time>
         </div>)}
       </div></div>
+      <p className="usage-scroll-hint">{t('use.scrollHint')}</p>
       {windowTotal === 0 && <p className="usage-window-empty" role="status">{hasHistory ? t('use.trendEmpty') : t('use.usageEmpty')}</p>}
       <div className="card-foot"><span>{days[0].day} — {days[days.length - 1].day} · {t('use.localDay')}</span><span>{t('use.reportNote')}</span></div>
     </Card>
+    <details className="usage-definitions">
+      <summary>{t('use.definitions')}</summary>
+      <dl>{metrics.map(({ name, detail }) => <div key={name}><dt>{name}</dt><dd>{detail}</dd></div>)}</dl>
+    </details>
+    {(stats.logicalEstimated || stats.requestFailuresEstimated) && <p className="usage-estimated" role="note">
+      <CircleAlert size={15} /><span>{t('use.estimateNote')}
+        {stats.logicalEstimated && t('use.estimateTurns')}
+        {stats.requestFailuresEstimated && t('use.estimateFailures')}
+        {t('use.estimateFoot')}</span></p>}
     <Card className="usage-model-panel">
       <div className="card-heading"><div><h2>{t('use.byModel')}</h2><p>{t('use.byModelSub')}</p></div>
         <Badge>{t.format('use.modelCount', { n: number(stats.models.length) })}</Badge></div>

@@ -70,6 +70,15 @@ try {
     if (!loggedIn) return answer({ error: '管理会话已失效，请重新登录' }, 401)
     if (endpoint === '/summary') { summaryReads++; return answer(summary()) }
     if (endpoint === '/stats') return answer(buildStats({}, []))
+    if (endpoint === '/workbench') return answer({ clients: [{
+      id: 'fixture-client', name: '测试客户端', kind: 'cli', installed: true, executable: 'fixture-client',
+      cwd: '', model: 'fixture/model', mode: 'gateway',
+    }], accounts: [] })
+    if (endpoint === '/subscriptions') return answer({ accounts: [] })
+    if (endpoint === '/subscriptions/discover') return answer({ candidates: [] })
+    if (endpoint === '/library') return answer({
+      resources: [{ id: 'fixture-skill', kind: 'skill', name: '测试资源', enabled: true, content: '# 测试' }], profiles: [],
+    })
     if (endpoint === '/disclaimer') return answer({ acknowledged: disclaimerAcknowledged })
     if (endpoint === '/disclaimer/ack') { disclaimerAcknowledged = true; return answer({ ok: true }) }
     if (endpoint === '/settings') {
@@ -160,7 +169,61 @@ try {
   await restoredModel.getByRole('button', { name: '隐藏模型：fixture/model', exact: true }).waitFor()
   assert.equal(await restoredModel.getByRole('button', { name: '显示模型：fixture/model', exact: true }).count(), 0)
   assert.deepEqual(settings.visibilityPolicy, { mode: 'blocklist', hiddenLanes: [], visibleIds: [] })
+  const compactViewport = { width: 390, height: 844 }
+  const desktopViewport = { width: 1280, height: 900 }
+  async function compactTarget(locator) {
+    await locator.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    const hit = await locator.evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      const probe = [0.2, 0.5, 0.8]
+      return { width, height, hits: probe.flatMap(dx => probe.map(dy =>
+        node.contains(document.elementFromPoint(x + width * dx, y + height * dy)),
+      )).filter(Boolean).length }
+    })
+    assert.ok(hit.width >= 40 && hit.height >= 40, 'compact control must preserve a 40px hit target')
+    assert.equal(hit.hits, 9, 'all nine visible hit points must reach this control')
+  }
   await nav('用量统计', '观察'); await page.getByTestId('usage-ready').waitFor()
+  assert.equal(await page.locator('.usage-metrics [data-metric]').count(), 6)
+  const usageTrend = page.locator('.usage-trend-scroll')
+  await page.getByRole('button', { name: '14 天', exact: true, pressed: true }).waitFor()
+  assert.equal(await usageTrend.locator('time').count(), 14)
+  for (const viewport of [compactViewport, { width: 320, height: 740 }]) {
+    await page.setViewportSize(viewport)
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }))
+    const completeDays = await usageTrend.evaluate(scroller => {
+      const clip = scroller.getBoundingClientRect()
+      const visible = node => {
+        const box = node.getBoundingClientRect()
+        return box.left >= clip.left - 0.5 && box.right <= clip.right + 0.5
+          && box.top >= 0 && box.bottom <= innerHeight && box.width > 0 && box.height > 0
+      }
+      return Array.from(scroller.querySelectorAll('.usage-day')).filter(day => {
+        const date = day.querySelector('time')
+        return date.dateTime && visible(date) && visible(day.querySelector('.usage-day-track'))
+      }).length
+    })
+    assert.equal(completeDays, 7, `用量趋势在 ${viewport.width}px 应显示七根完整的柱及对应日期`)
+  }
+  await page.setViewportSize(desktopViewport)
+  await nav('客户端与订阅', '观察')
+  const clientRow = page.locator('.wb-client-row').first()
+  const modelSelect = clientRow.getByRole('combobox')
+  await modelSelect.waitFor()
+  for (const viewport of [compactViewport, { width: 320, height: 740 }]) {
+    await page.setViewportSize(viewport)
+    await compactTarget(modelSelect)
+    await compactTarget(clientRow.getByRole('button', { name: '启动', exact: true }))
+  }
+  await page.setViewportSize(desktopViewport)
+  await nav('资源库', '目录')
+  const resource = page.locator('.lib-resource-row').first()
+  await resource.waitFor()
+  await page.setViewportSize(compactViewport)
+  await compactTarget(page.locator('.lib-toolbar').getByRole('combobox'))
+  await compactTarget(resource.locator('.ui-switch'))
+  await compactTarget(resource.getByRole('button', { name: /编辑资源/ }))
+  await page.setViewportSize(desktopViewport)
   await nav('服务设置', '系统'); await page.getByTestId('settings-ready').waitFor()
   assert.ok(await page.locator('.settings-timing').count() >= 4, '设置页必须标注真实生效时机')
   await page.locator('#setting-defaultMaxTokens').fill('8192')

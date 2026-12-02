@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Blocks, Check, ChevronDown, ChevronUp, CircleAlert, FileText, Layers3, Pencil, Play, Plus, RefreshCw, Save, Search, Terminal, Trash2, Users, WandSparkles } from 'lucide-react'
-import { Badge, Button, Input, Switch } from './components/ui'
+import { Badge, Button, Input, Switch, Select } from './components/ui'
 import { WorkbenchDialog } from './components/workbench-dialog'
 import { failureMessage, localizedFailure, management, useManagementResource } from './management'
 import { t, numLocale } from './i18n.mjs'
@@ -178,7 +178,10 @@ export function Library({ active }: { active: boolean }) {
     </div>
     <div className="wb-toolbar lib-toolbar">
       <label className="wb-search"><Search size={16} /><Input aria-label={tab === 'resources' ? t('lib.searchResources') : t('lib.searchProfiles')} placeholder={tab === 'resources' ? t('lib.searchResourcesPlaceholder') : t('lib.searchProfilesPlaceholder')} value={search} onChange={event => setSearch(event.target.value)} /></label>
-      {tab === 'resources' && <select aria-label={t('lib.resourceType')} value={kind} onChange={event => setKind(event.target.value)}><option value="all">{t('lib.allTypes')}</option>{kinds.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}</select>}
+      {tab === 'resources' && <Select aria-label={t('lib.resourceType')} value={kind} onChange={event => setKind(event.target.value)}>
+        <option value="all">{t('lib.allTypes')}</option>
+        {kinds.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+      </Select>}
       <Button className="lib-create" disabled={blocked || !data} onClick={() => { setError(''); setStatus(''); if (tab === 'resources') setEditor('new'); else setProfileEditor(true) }}>
         {tab === 'resources' ? <Plus size={15} /> : <Save size={15} />}{tab === 'resources' ? t('lib.newResource') : t('lib.saveCurrent')}</Button>
     </div>
@@ -191,10 +194,13 @@ export function Library({ active }: { active: boolean }) {
           <div className="lib-resource-row">
             <span className={`wb-app-icon ${resource.kind === 'skill' || resource.kind === 'agent' ? 'is-green' : ''}`}><type.icon size={20} /></span>
             <div className="lib-name"><strong>{resource.name}</strong><small>{t.format('lib.bytes', { n: new TextEncoder().encode(resource.content).byteLength.toLocaleString(numLocale()) })}</small></div>
-            <Badge>{type.name}</Badge><Switch checked={resource.enabled} disabled={blocked} aria-label={t.format('lib.enableResource', { name: resource.name })}
-              onCheckedChange={enabled => void run('/library/resources/save', { ...resource, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled'))} />
-            <div className="lib-actions"><Button variant="ghost" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => setEditor(resource)}><Pencil size={15} /></Button>
-              <Button variant="ghost" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button></div>
+            <Badge>{type.name}</Badge>
+            <div className="lib-actions">
+              <Switch checked={resource.enabled} disabled={blocked} aria-label={t.format('lib.enableResource', { name: resource.name })}
+                onCheckedChange={enabled => void run('/library/resources/save', { ...resource, enabled }, resource.id, enabled ? t('lib.resourceEnabled') : t('lib.resourceDisabled'))} />
+              <Button variant="ghost" size="icon" aria-label={t.format('lib.editResourceAria', { name: resource.name })} title={t('lib.editResource')} disabled={blocked} onClick={() => setEditor(resource)}><Pencil size={15} /></Button>
+              <Button variant="ghost" size="icon" className="wb-danger" aria-label={t.format('lib.deleteResourceAria', { name: resource.name })} title={t('lib.deleteResource')} disabled={blocked} onClick={() => setRemoving(resource.id)}><Trash2 size={15} /></Button>
+            </div>
           </div>
           {removing === resource.id && <div className="wb-remove lib-confirm"><span>{t.format('lib.confirmDeleteResource', { name: resource.name })}</span><Button variant="outline" disabled={!!busy} onClick={() => setRemoving('')}>{t('action.cancel')}</Button>
             <Button variant="outline" className="wb-danger" busy={busy === resource.id} disabled={!!busy} onClick={() => void run('/library/resources/remove', { id: resource.id }, resource.id, t('lib.resourceDeleted'))}><Trash2 size={14} />{t('action.confirmDelete')}</Button></div>}
