@@ -18,7 +18,7 @@ const app = read('app.tsx')
 const appCode = app.slice(app.indexOf('const NO_PLUGIN_PAGES'), app.indexOf('createRoot(document'))
 const request = read('management.ts')
 const requestCode = request.slice(request.indexOf('function redact'), request.indexOf('export function useManagementResource')).replace(/^export /gm, '')
-const sessionCode = read('session-events.mjs').replaceAll('export function', 'function')
+const sessionCode = read('session-events.mjs').replace(/^export /gm, '')
 
 const slots = [], effects = []
 let index = 0

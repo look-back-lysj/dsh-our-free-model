@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
+import { eacPendingKey } from '../packages/standalone/frontend/session-events.mjs'
 
 const browserSource = fs.readFileSync(new URL('../packages/standalone/frontend/components/channel-browser.tsx', import.meta.url), 'utf8')
 const channelsSource = fs.readFileSync(new URL('../packages/standalone/frontend/channels.mjs', import.meta.url), 'utf8')
@@ -112,9 +113,9 @@ function verifyEacStatusResponses() {
 }
 
 function verifyEacPendingRetirement() {
-  const { eacPendingKey, retireEacPending } = vm.runInNewContext(
-    between(channelsSource, 'const eacPendingKey', 'function EacAuthorization(')
-    + '\n({ eacPendingKey, retireEacPending })',
+  const retireEacPending = vm.runInNewContext(
+    between(channelsSource, 'function retireEacPending(', 'function EacAuthorization(') + '\nretireEacPending',
+    { eacPendingKey },
   )
   let saved = JSON.stringify({ link: 'later-attempt-b' })
   let removed = 0
