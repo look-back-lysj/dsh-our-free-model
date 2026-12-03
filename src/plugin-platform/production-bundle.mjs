@@ -76,7 +76,7 @@ export function readProductionBundle(root = defaultProductionBundleRoot()) {
   need(active.format === 'ofm-native-active/1' && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ''), 'NATIVE_BUNDLE_ACTIVE_INVALID')
   if (!fs.existsSync(path.join(root, 'bundles', active.bundleDigest)) && fs.existsSync(path.join(root, archiveName(active.bundleDigest)))) {
     const loaded = materializeArchive(root, active)
-    return { ...loaded, files: ['active.json', archiveName(active.bundleDigest)] }
+    return { ...loaded, archived: true, files: ['active.json', archiveName(active.bundleDigest)] }
   }
   const prefix = `bundles/${active.bundleDigest}`, directory = member(root, prefix)
   const bundle = JSON.parse(bytes(directory, 'bundle.json')), { digest, ...core } = bundle

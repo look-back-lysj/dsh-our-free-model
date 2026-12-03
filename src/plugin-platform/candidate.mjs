@@ -139,7 +139,14 @@ export function prepareCandidateDirectory(directory, options) {
   if (!options || !['mechanism-fixtures', 'product'].includes(options.purpose) || !idPattern.test(options.id ?? '') || Number(!!hasSnapshot) + Number(!!hasInstallation) !== 1 || options.snapshot !== undefined && !hasSnapshot || production && !hasSnapshot) throw platformError('INVALID_NATIVE_CANDIDATE')
   if (!path.isAbsolute(directory)) throw platformError('CANDIDATE_ABSOLUTE_DIRECTORY_REQUIRED')
   const root = path.resolve(directory), marker = path.join(root, '.ofm-native-candidate.json')
-  const binding = { format: 'ofm-native-candidate/1', id: options.id, purpose: options.purpose, ...(hasSnapshot ? { snapshotSha256: digest(options.snapshot) } : { installationSha256: digest({ catalog: options.installation.catalog, initialRequests: options.installation.initialRequests ?? [] }) }) }
+  const archiveDigest = production ? options.archiveDigest : undefined
+  if (archiveDigest !== undefined && (typeof archiveDigest !== 'string' || !/^[a-f0-9]{64}$/.test(archiveDigest))) throw platformError('INVALID_NATIVE_CANDIDATE')
+  // A verified archive has a new extraction path on each boot. Bind its
+  // digest and selected artifact descriptors, independent of that path.
+  const snapshot = archiveDigest ? { ...options.snapshot, archiveDigest,
+    packages: options.snapshot.packages.map(({ root: _root, ...artifact }) => artifact),
+  } : options.snapshot
+  const binding = { format: 'ofm-native-candidate/1', id: options.id, purpose: options.purpose, ...(hasSnapshot ? { snapshotSha256: digest(snapshot) } : { installationSha256: digest({ catalog: options.installation.catalog, initialRequests: options.installation.initialRequests ?? [] }) }) }
   let cursor = root
   while (path.dirname(cursor) !== cursor) {
     if (fs.existsSync(cursor) && fs.lstatSync(cursor).isSymbolicLink()) throw platformError('CANDIDATE_DIRECTORY_UNSAFE')

@@ -4596,7 +4596,14 @@ function prepareCandidateDirectory(directory, options) {
   if (!options || !["mechanism-fixtures", "product"].includes(options.purpose) || !idPattern.test(options.id ?? "") || Number(!!hasSnapshot) + Number(!!hasInstallation) !== 1 || options.snapshot !== void 0 && !hasSnapshot || production && !hasSnapshot) throw platformError("INVALID_NATIVE_CANDIDATE");
   if (!path7.isAbsolute(directory)) throw platformError("CANDIDATE_ABSOLUTE_DIRECTORY_REQUIRED");
   const root = path7.resolve(directory), marker = path7.join(root, ".ofm-native-candidate.json");
-  const binding = { format: "ofm-native-candidate/1", id: options.id, purpose: options.purpose, ...hasSnapshot ? { snapshotSha256: digest2(options.snapshot) } : { installationSha256: digest2({ catalog: options.installation.catalog, initialRequests: options.installation.initialRequests ?? [] }) } };
+  const archiveDigest = production ? options.archiveDigest : void 0;
+  if (archiveDigest !== void 0 && (typeof archiveDigest !== "string" || !/^[a-f0-9]{64}$/.test(archiveDigest))) throw platformError("INVALID_NATIVE_CANDIDATE");
+  const snapshot = archiveDigest ? {
+    ...options.snapshot,
+    archiveDigest,
+    packages: options.snapshot.packages.map(({ root: _root, ...artifact }) => artifact)
+  } : options.snapshot;
+  const binding = { format: "ofm-native-candidate/1", id: options.id, purpose: options.purpose, ...hasSnapshot ? { snapshotSha256: digest2(snapshot) } : { installationSha256: digest2({ catalog: options.installation.catalog, initialRequests: options.installation.initialRequests ?? [] }) } };
   let cursor = root;
   while (path7.dirname(cursor) !== cursor) {
     if (fs7.existsSync(cursor) && fs7.lstatSync(cursor).isSymbolicLink()) throw platformError("CANDIDATE_DIRECTORY_UNSAFE");
@@ -6478,7 +6485,7 @@ function readProductionBundle(root = defaultProductionBundleRoot()) {
   need(active.format === "ofm-native-active/1" && /^[a-f0-9]{64}$/.test(active.bundleDigest ?? ""), "NATIVE_BUNDLE_ACTIVE_INVALID");
   if (!fs10.existsSync(path11.join(root, "bundles", active.bundleDigest)) && fs10.existsSync(path11.join(root, archiveName(active.bundleDigest)))) {
     const loaded = materializeArchive(root, active);
-    return { ...loaded, files: ["active.json", archiveName(active.bundleDigest)] };
+    return { ...loaded, archived: true, files: ["active.json", archiveName(active.bundleDigest)] };
   }
   const prefix2 = `bundles/${active.bundleDigest}`, directory = member(root, prefix2);
   const bundle = JSON.parse(bytes(directory, "bundle.json")), { digest: digest4, ...core } = bundle;
@@ -8006,7 +8013,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
   }))) throw new Error("NATIVE_NETWORK_GRANT_INVALID");
   const artifactsRoot = path13.join(path13.dirname(dataDir), `${path13.basename(dataDir)}-artifacts`);
   const sourceState = statePort(path13.join(path13.dirname(dataDir), `${path13.basename(dataDir)}-state.json`));
-  let selected;
+  let selected, archiveDigest;
   if (extensionsRoot) {
     const root = path13.resolve(extensionsRoot);
     const { buildPackage, verifyArtifact: verifyArtifact2 } = await import(pathToFileURL(path13.join(root, "scripts", "artifact-lib", "index.mjs")).href);
@@ -8017,6 +8024,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     });
   } else {
     const bundle = readProductionBundle(bundleRoot);
+    if (bundle.archived) archiveDigest = bundle.digest;
     selected = packageIds ? bundle.packages.filter((row) => packageIds.includes(row.id)) : bundle.packages;
     if (packageIds?.some((id) => !selected.some((row) => row.id === id))) throw new Error("NATIVE_BUNDLE_PACKAGE_NOT_FOUND");
   }
@@ -8116,6 +8124,7 @@ async function createProductionNativeCandidate({ extensionsRoot, bundleRoot, dat
     purpose: "product",
     environment: {},
     snapshot: { contract: "ofm-native-mechanism/1", packages: snapshotPackages },
+    ...archiveDigest ? { archiveDigest } : {},
     trustedProviders,
     trustedOperations,
     trustedPackages,

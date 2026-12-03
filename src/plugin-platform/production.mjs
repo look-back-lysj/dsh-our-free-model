@@ -206,7 +206,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
   // provider state live beside it, never inside that marker directory.
   const artifactsRoot = path.join(path.dirname(dataDir), `${path.basename(dataDir)}-artifacts`)
   const sourceState = statePort(path.join(path.dirname(dataDir), `${path.basename(dataDir)}-state.json`))
-  let selected
+  let selected, archiveDigest
   if (extensionsRoot) {
     const root = path.resolve(extensionsRoot)
     const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.join(root, 'scripts', 'artifact-lib', 'index.mjs')).href)
@@ -217,6 +217,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     })
   } else {
     const bundle = readProductionBundle(bundleRoot)
+    if (bundle.archived) archiveDigest = bundle.digest
     selected = packageIds ? bundle.packages.filter(row => packageIds.includes(row.id)) : bundle.packages
     if (packageIds?.some(id => !selected.some(row => row.id === id))) throw new Error('NATIVE_BUNDLE_PACKAGE_NOT_FOUND')
   }
@@ -293,6 +294,7 @@ export async function createProductionNativeCandidate({ extensionsRoot, bundleRo
     purpose: 'product',
     environment: {},
     snapshot: { contract: 'ofm-native-mechanism/1', packages: snapshotPackages },
+    ...(archiveDigest ? { archiveDigest } : {}),
     trustedProviders,
     trustedOperations,
     trustedPackages, permissionGrants,

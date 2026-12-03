@@ -27,9 +27,11 @@ globalThis.fetch = (input, init) => {
 `)
 
 function launch() {
+  const env = { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' }
+  for (const name of ['OFM_NATIVE_PRODUCTION', 'OFM_NATIVE_BUNDLE_ROOT', 'OFM_EXTENSIONS_ROOT']) delete env[name]
   const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href,
     path.join(root, 'packages/desktop/service-host.mjs'), '--port', '0', '--no-refresh', '--data-dir', dataDir],
-  { cwd: scratch, env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' }, stdio: ['pipe', 'pipe', 'pipe'] })
+  { cwd: scratch, env, stdio: ['pipe', 'pipe', 'pipe'] })
   children.add(child)
   const messages = []
   const pending = new Map()
@@ -114,6 +116,25 @@ try {
     assert.equal((await login(response.managementUrl)).status, 401)
     assert.equal(settings().forwardKey, key)
   })
+  await check('desktop opens the bundled native host for the authenticated management UI', async () => {
+    const base = `${origin}/api/management/native`
+    assert.equal((await fetch(`${base}/status`)).status, 401)
+    const status = await fetch(`${base}/status`, { headers: { cookie } })
+    assert.equal(status.status, 200, 'native status must be available after a normal desktop startup')
+    const { packages } = await status.json()
+    const middleware = packages.find(row => row.id.startsWith('middleware-') && row.state !== 'disabled')
+    assert.ok(middleware, 'an enabled bundled middleware package is available')
+    const rpc = async (method, scope = {}) => {
+      const response = await fetch(`${base}/rpc`, { method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ method, params: {}, ...scope }) })
+      assert.equal(response.status, 200, method)
+      return response.json()
+    }
+    const { channels } = await rpc('channels.list')
+    assert.ok(Array.isArray(channels) && channels.length > 0)
+    assert.ok(Array.isArray(await rpc('pages.list', { packageId: middleware.id })))
+  })
   await check('HTTP does not expose a bootstrap mint or relax cross-site authentication', async () => {
     for (const route of ['/bootstrap', '/login/bootstrap']) {
       const response = await fetch(`${origin}/api/management${route}`, {
@@ -176,6 +197,7 @@ try {
   await check('restart invalidates old sessions and bootstrap links while preserving the permanent key', async () => {
     const restarted = launch()
     const next = await restarted.ready()
+    assert.equal(next.protocol, 'ofm-desktop-ready/v1', next.code)
     assert.notEqual(next.pid, ready.pid)
     assert.equal(settings().forwardKey, key)
     const nextOrigin = new URL(next.managementUrl).origin
@@ -183,7 +205,10 @@ try {
     assert.equal((await fetch(`${nextOrigin}/api/management/summary`, { headers: { cookie: restartedCookie } })).status, 401)
     const oldToken = new URLSearchParams(new URL(beforeRestartUrl).hash.slice(1)).get('login')
     assert.equal((await login(next.managementUrl, '', oldToken)).status, 401)
-    assert.equal((await login(next.managementUrl)).status, 200)
+    const restartedSession = await login(next.managementUrl)
+    assert.equal(restartedSession.status, 200)
+    const nativeStatus = await fetch(`${nextOrigin}/api/management/native/status`, { headers: { cookie: cookieOf(restartedSession) } })
+    assert.equal(nativeStatus.status, 200, 'bundled native status must remain available after restart')
     const fresh = await restarted.bootstrap('after_restart')
     assert.equal((await login(fresh.managementUrl)).status, 200)
     await restarted.stop(true)

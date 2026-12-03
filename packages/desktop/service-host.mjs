@@ -42,7 +42,7 @@ process.once('SIGTERM', stop)
 
 try {
   const args = process.argv.slice(2)
-  const options = {}
+  const options = { nativeCandidate: 'auto' }
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--no-refresh') options.refresh = false
     else if (args[i] === '--data-dir' && args[i + 1]) options.dataDir = args[++i]
