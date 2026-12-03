@@ -84,6 +84,7 @@ function responseFallback(status: number, value: any, path: string | undefined, 
 export function responseFailure(status: number, value: any, body?: unknown, path?: string) {
   const reason = value?.error?.message ?? value?.error ?? value?.message
   const code = publicDiagnostic(value?.error?.code) ?? publicDiagnostic(value?.code) ?? publicDiagnostic(reason)
+  const eacPollNotWritable = status === 502 && path === '/eac/login/poll' && value?.error === 'not-writable'
   const detail = typeof reason === 'string' ? reason : ''
   let installKey: string | undefined
   if (status === 400 && path === '/plugins/install') {
@@ -94,7 +95,7 @@ export function responseFailure(status: number, value: any, body?: unknown, path
   const message = installKey
     ? failureText(undefined, t(installKey), code, body)
     : failureText(reason, responseFallback(status, value, path, body), code, body)
-  return withDisplayMessage(Object.assign(new Error(message), { status, code }))
+  return withDisplayMessage(Object.assign(new Error(message), { status, code, eacPollNotWritable }))
 }
 
 /**
@@ -122,12 +123,14 @@ export async function management<T>(path: string, body?: unknown, signal?: Abort
   const value = await response.json().catch(() => undefined)
   if (requestSignal.aborted) throw requestFailure(requestSignal.reason)
   if (epoch !== sessionGeneration()) throw localizedFailure('err.sessionChanged')
+  // Publish the EAC operation without its pending login link.
+  const endpoint = path.startsWith('/eac/') ? path.split('?', 1)[0] : path
   if (response.status !== 401 || options?.signOutOn401 !== false) {
     const operation = body && typeof body === 'object' && 'method' in body && typeof body.method === 'string' ? body.method : undefined
-    reportAccessFailure(response.status, epoch, { path, method, operation })
+    reportAccessFailure(response.status, epoch, { path: endpoint, method, operation })
   }
   if (!response.ok || value === undefined || value?.ok === false) {
-    const error = responseFailure(response.status, value, body, path)
+    const error = responseFailure(response.status, value, body, endpoint)
     if (response.ok && value?.ok === false) {
       const message = typeof value.message === 'string' ? redact(value.message, body) : undefined
       businessFailures.set(error, { ok: false, message })

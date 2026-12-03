@@ -6,6 +6,7 @@ import path from 'node:path'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { createManagement } from '../packages/standalone/management.mjs'
+import { eacPendingKey } from '../packages/standalone/frontend/session-events.mjs'
 import { buildStats } from '../src/core/stats.js'
 
 const require = createRequire(import.meta.url)
@@ -32,6 +33,10 @@ const routing = {
 }
 let loggedIn = false, key = 'ofm-ui-isolated-key', summaryReads = 0, disclaimerAcknowledged = false, requestLang = '', modelTestStarted
 let rejectSettings = false
+const eacLink = 'eac-fixture-pending-link'
+const eacAuthUrl = baseUrl + '/fixture/eac/authorize'
+let eacPollFailure = { status: 403, error: 'fixture access denied' }
+const isEacPoll = request => new URL(request.url()).pathname === '/api/management/eac/login/poll'
 const catalog = () => {
   const policy = settings.visibilityPolicy ?? { mode: 'blocklist', hiddenLanes: [], visibleIds: [] }
   const rows = [
@@ -99,8 +104,13 @@ try {
     if (endpoint === '/key') return answer({ key })
     if (endpoint === '/key/rotate') { key = 'ofm-ui-rotated-key'; return answer({ key }) }
     if (endpoint === '/logout') { loggedIn = false; return answer({ ok: true }) }
-    if (endpoint === '/eac/status') return answer({ available: true, authorized: false, local: false, login: '' })
-    if (endpoint === '/eac/pool') return answer({ inflight: 0, pool: 100, active24h: 0 })
+    if (endpoint === '/eac/status') return answer({ available: true, mode: 'worker', authorized: false, local: false, login: '' })
+    if (endpoint === '/eac/pool') return answer({ ok: true, inflight: 0, pool: 100, active24h: 0 })
+    if (endpoint === '/eac/login/start') return answer({ link: eacLink, url: eacAuthUrl, opened: true })
+    if (endpoint === '/eac/login/poll') {
+      assert.equal(new URL(request.url()).searchParams.get('link'), eacLink)
+      return answer({ error: eacPollFailure.error }, eacPollFailure.status)
+    }
     if (endpoint === '/native/rpc' && body.method === 'channels.list') return answer({ channels: [] })
     if (endpoint === '/native/status') return answer({ packages: [] })
     if (endpoint === '/channels/rpc') {
@@ -495,10 +505,43 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('ofm-lang')), 'zh')
   assert.equal(requestLang, 'zh')
   await page.getByRole('heading', { name: '工作空间概览', exact: true }).waitFor()
+
+  await nav('EAC 协付渠道', '连接')
+  const authorization = page.getByRole('region', { name: '渠道授权' })
+  const eacSignIn = authorization.getByRole('button', { name: '使用 GitHub 登录', exact: true })
+  const pendingLink = authorization.getByRole('link', { name: eacAuthUrl, exact: true })
+  const storedPending = () => page.evaluate(key => sessionStorage.getItem(key), eacPendingKey)
+  await eacSignIn.click()
+  await authorization.locator('[data-state="permission"][data-status="403"]').waitFor()
+  assert.equal(await storedPending(), null, 'a forbidden retrieval must retire its pending link')
+  assert.equal(await pendingLink.count(), 0)
+  await assert.rejects(page.waitForRequest(isEacPoll, { timeout: 3000 }), { name: 'TimeoutError' },
+    'a forbidden retrieval must stop polling while the status endpoint still returns 200')
+
+  await authorization.getByRole('button', { name: '重新检查', exact: true }).click()
+  eacPollFailure = { status: 502, error: 'not-writable' }
+  await eacSignIn.click()
+  await authorization.getByText(/^授权已完成，但本机无法保存登录记录。/).waitFor()
+  eacPollFailure = { status: 502, error: 'unreachable' }
+  await authorization.getByText('暂时无法领取授权，正在自动重试。', { exact: true }).waitFor()
+  eacPollFailure = { status: 410, error: 'cancelled' }
+  await pendingLink.waitFor({ state: 'hidden' })
+  assert.equal(await storedPending(), null, 'a cancelled retrieval must retire its pending link')
+
+  eacPollFailure = { status: 401, error: 'fixture session expired' }
+  await eacSignIn.click()
+  await page.getByTestId('login-screen').waitFor()
+  await page.getByTestId('login-screen').getByRole('alert').filter({ hasText: '管理会话已失效，请重新登录' }).waitFor()
+  assert.equal(await storedPending(), null, 'an expired management session must clear the pending EAC link')
+  await page.locator('#login-key').fill(key)
+  await page.getByRole('button', { name: '进入控制台' }).click()
+  await eacSignIn.waitFor()
+  assert.equal(await pendingLink.count(), 0, 'signing in again must not restore the expired attempt')
+
   await page.getByRole('button', { name: '退出管理', exact: true }).click()
   await page.getByTestId('login-screen').waitFor()
   assert.deepEqual(errors, [])
-  console.log('react UI: 登录、导航、可见性白名单/车道批量、三种视口、设置生效时机、密钥、轮询、双语与退出通过')
+  console.log('react UI: 登录、导航、可见性白名单/车道批量、三种视口、设置生效时机、密钥、EAC 轮询、双语与退出通过')
 } finally {
   await browser.close(); management.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
 }

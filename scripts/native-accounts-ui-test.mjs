@@ -7,13 +7,13 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createRequire } from 'node:module'
-import { fileURLToPath, pathToFileURL } from 'node:url'
 import { startStandalone } from '../packages/standalone/service.mjs'
 import { minimalManifest } from '../packages/plugin-sdk/src/vectors.mjs'
+import { buildPackage } from '../src/plugin-platform/artifacts/consumer/scripts/artifact-lib/index.mjs'
+import { verifyArtifact } from '../src/plugin-platform/artifacts/index.mjs'
 import { accountKey, actionEffectsForLocale, formInput, importKindFor, nativeRpc, parseImportSnapshot, presentationUrl, publicModelId, sessionParams, nativeHttpStatus, nativeDiagnostic } from '../packages/standalone/frontend/native-data.mjs'
 import { loadPlaywright } from './lib/playwright.mjs'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(import.meta.url)
 const playwright = loadPlaywright() ?? (() => { try { return require('D:/Cache/npm-global/node_modules/playwright') } catch { return null } })()
 const quiet = { warn() {}, info() {}, log() {} }
@@ -96,7 +96,6 @@ test('native account UI runs through actual standalone APIs and persists account
     fs.writeFileSync(path.join(sourceDirectory, 'LICENSE'), 'MIT synthetic fixture only\n')
     fs.writeFileSync(path.join(sourceDirectory, 'NOTICE'), 'Synthetic fixture, no real upstream validation\n')
     fs.writeFileSync(path.join(sourceDirectory, 'ofm-build.json'), JSON.stringify({ schemaVersion: 1, files: ['main.mjs', 'ofm-plugin.json', 'ofm-build.json', 'LICENSE', 'NOTICE'], licenseFiles: ['LICENSE'], noticeFiles: ['NOTICE'] }))
-    const { buildPackage, verifyArtifact } = await import(pathToFileURL(path.resolve(root, '../ofm-extensions/scripts/artifact-lib/index.mjs')).href)
     const artifact = buildPackage({ sourceDirectory, artifactsRoot: path.join(directory, 'artifacts') }), checked = verifyArtifact(artifact.path)
     const complete = () => ({ state: 'completed', credential: { secrets: { access: secret } } })
     const nativeCandidate = { id: 'fixture-native-ui', purpose: 'product', environment: {}, permissionGrants: { 'tools-search1api': ['tools.execute'] }, authHost: { browser: { open: async () => {} } },

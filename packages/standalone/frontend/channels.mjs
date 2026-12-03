@@ -7,7 +7,7 @@ import { Dialog, revealFocusTarget, visibleFocusTarget } from './components/dial
 import { bindT, getLocale, numLocale, providerText } from './i18n.mjs'
 import 'ofm-shared-styles.css'
 import { management, responseFailure } from './management'
-import { sessionGeneration } from './session-events.mjs'
+import { eacPendingKey, sessionGeneration } from './session-events.mjs'
 
 const { EacAuth, useEacLogin, DICT, poolReading, capacityText, CHANNEL_PROVIDERS, LedgerPage, LogsPage } = shared
 const h = React.createElement
@@ -372,10 +372,7 @@ function EacPool({ online }) {
         h('time', { dateTime: new Date(pool.lastSuccessAt).toISOString() }, new Date(pool.lastSuccessAt).toLocaleString(numLocale(), { dateStyle: 'medium', timeStyle: 'short' })))))
 }
 
-// The shared standalone hook restores this key on mount. Only retire the
-// record that belongs to the cancellation receipt being applied.
-const eacPendingKey = 'ofm.eac.pending:/api/management'
-
+// Only retire the record that belongs to the cancellation receipt being applied.
 function retireEacPending(getStorage, link) {
   let storage, saved
   try {
@@ -396,8 +393,9 @@ function retireEacPending(getStorage, link) {
   }
 }
 
-function EacAuthorization({ summary, online, auth, history, onAuth, onLogout, onFinished, onStart, onNotice, loginTrigger }) {
-  const login = useEacLogin({ t: eacT, summary, onAuth })
+function EacAuthorization({ summary, online, auth, history, onAuth, onPollForbidden, onLogout, onFinished, onStart, onNotice, loginTrigger }) {
+  const denied = accessStatus(auth.error) !== undefined
+  const login = useEacLogin({ t: eacT, summary, onAuth, request: management, canPoll: online && !denied, onPollForbidden })
   const [cancelError, setCancelError] = React.useState(false)
   const cancellation = React.useRef(null)
   const pendingRef = React.useRef(null)
@@ -405,7 +403,6 @@ function EacAuthorization({ summary, online, auth, history, onAuth, onLogout, on
   React.useLayoutEffect(() => () => cancellation.current?.request?.abort(), [])
 
   const { value, refresh } = auth
-  const denied = accessStatus(auth.error) !== undefined
   const unverified = value?.unverified === true
   const pending = login.pending !== null
   const confirmedWorker = online && !auth.error && !unverified && value?.available === true && value.mode === 'worker'
@@ -479,7 +476,7 @@ function EacAuthorization({ summary, online, auth, history, onAuth, onLogout, on
   return h(React.Fragment, null,
     auth.loading && !value && !auth.error && h(StateSlot, { kind: 'loading', scope: 'row', title: copy('正在核验协付授权', 'Checking authorization') }),
     (!online || auth.error) && h(ConnectionReadProblem, { online, error: auth.error,
-      title: copy('无法查询协付授权', 'Could not query authorization'), actions: retry,
+      title: copy('无法查询协付授权', 'Could not query authorization'), actions: denied ? recheck : retry,
       lastSuccessAt: history?.at }),
     !online && !denied && history && h('div', { className: 's2-connection-muted' },
       copy('上次核验（历史）', 'Last verified status (historical)'), ' · ', history.available === false
@@ -505,6 +502,7 @@ function EacAuthorization({ summary, online, auth, history, onAuth, onLogout, on
 function EacPage({ summary }) {
   const online = useConnectionOnline()
   const lastVerified = React.useRef(null)
+  const [pollForbidden, setPollForbidden] = React.useState(null)
   const readAuth = React.useCallback(async signal => {
     const epoch = sessionGeneration()
     try {
@@ -512,6 +510,7 @@ function EacPage({ summary }) {
       signal.throwIfAborted()
       if (epoch === sessionGeneration() && !value.unverified) {
         lastVerified.current = { at: Date.now(), epoch, available: value.available, authorized: value.authorized }
+        setPollForbidden(null)
       }
       return value
     } catch (error) {
@@ -521,7 +520,8 @@ function EacPage({ summary }) {
   }, [])
   const auth = useConnectionRead(readAuth, online)
   const { value, refresh, cancel: cancelAuthRead } = auth
-  const history = accessStatus(auth.error) === undefined && lastVerified.current?.epoch === sessionGeneration()
+  const authError = accessStatus(auth.error) === 401 ? auth.error : pollForbidden ?? auth.error
+  const history = accessStatus(authError) === undefined && lastVerified.current?.epoch === sessionGeneration()
     ? lastVerified.current : null
   const [flow, setFlow] = React.useState(0)
   const [receipt, setReceipt] = React.useState(null)
@@ -534,6 +534,12 @@ function EacPage({ summary }) {
     cancelAuthRead()
     void refresh()
   }, [cancelAuthRead, refresh])
+  const onPollForbidden = React.useCallback(error => {
+    cancelAuthRead()
+    lastVerified.current = null
+    setPollForbidden(error)
+    setReceipt(null)
+  }, [cancelAuthRead])
   const onStart = React.useCallback(() => setReceipt(null), [])
   const onLogout = React.useCallback(() => {
     // A recheck issued before logout cannot publish its response in this view.
@@ -555,7 +561,7 @@ function EacPage({ summary }) {
   React.useLayoutEffect(() => {
     const attempt = focusReturn.current
     if (!attempt) return
-    if (attempt.outcome === 'completed' && online && !auth.error && value === attempt.lastStatus && !value?.authorized) return
+    if (attempt.outcome === 'completed' && online && !authError && value === attempt.lastStatus && !value?.authorized) return
     focusReturn.current = null
     if (document.activeElement !== document.body && document.activeElement !== attempt.trigger) return
     const section = authSection.current
@@ -566,20 +572,21 @@ function EacPage({ summary }) {
       target.focus({ preventScroll: true })
       revealFocusTarget(target)
     }
-  }, [auth.error, online, receipt, value])
+  }, [authError, online, receipt, value])
 
   let notice = hookNotice
   if (!notice && receipt?.outcome === 'cancelled') notice = copy('已取消此次授权。', 'Authorization cancelled.')
-  if (!notice && receipt?.outcome === 'completed' && online && !auth.error && !value?.unverified && value?.authorized) {
+  if (!notice && receipt?.outcome === 'completed' && online && !authError && !value?.unverified && value?.authorized) {
     notice = copy('协付授权成功。', 'Co-paid access authorized.')
   }
-  if (accessStatus(auth.error) !== undefined) notice = ''
+  if (accessStatus(authError) !== undefined) notice = ''
   return h('section', { className: 's2-eac' },
     h(PageHeader, { title: t('nav.eac'), description: t('eac.sub') }),
     h('div', { className: 's2-eac-layout' },
       h('section', { ref: authSection, className: 's2-eac-group s2-eac-auth', 'aria-labelledby': 's2-eac-auth-title' },
         h('h2', { id: 's2-eac-auth-title', tabIndex: -1 }, copy('渠道授权', 'Channel authorization')),
-        h(EacAuthorization, { key: flow, summary, online, auth, history, onAuth, onLogout, onFinished, onStart, onNotice: setHookNotice, loginTrigger }),
+        h(EacAuthorization, { key: flow, summary, online, auth: { ...auth, error: authError }, history, onAuth, onPollForbidden,
+          onLogout, onFinished, onStart, onNotice: setHookNotice, loginTrigger }),
         h('p', { className: notice ? 's2-eac-notice' : 'ui-sr-only', role: 'status', 'aria-atomic': true }, notice)),
       h(EacPool, { online })))
 }

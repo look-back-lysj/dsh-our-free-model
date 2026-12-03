@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.OFM_PLAYWRIGHT_MODULE ?? 'playwright')
 const plugin = { id: 'plugin:atlas-review:report', pluginId: 'atlas-review', pageId: 'report', title: '替身报告',
   description: '替身页面说明', version: '1', icon: 'chart', url: '/api/management/plugins/assets/atlas-review/v1.html' }
+const fixtureCatalog = [{ id: 'fixture/model', name: '替身模型', routable: true }]
 const settings = { enabled: true, defaultMaxTokens: 32768, probeIntervalMinutes: 15, visibilityPolicy: { mode: 'blocklist', hiddenLanes: [], visibleIds: [] } }
 const stats = buildStats({ requests: 17, logical: { turns: 9, failed: 0, recovered: 0 } }, [])
 let browser, server, management, origin
@@ -73,12 +74,13 @@ async function withSite(options, run) {
     switch (endpoint) {
       case '/summary':
         if (state.summary !== 200) return answer({ error: 'Summary unavailable' }, state.summary)
-        return answer({ version: 'test', networkMode: 'fixture', baseUrl: origin, catalog: [{ id: 'fixture/model', name: '替身模型', routable: true }],
+        return answer({ version: 'test', networkMode: 'fixture', baseUrl: origin, catalog: fixtureCatalog, catalogSyncedAt: 0,
           channels: { state: 'ready' }, settings: state.paused ? { ...settings, enabled: false } : settings, plugins: { pages: state.plugin ? [state.plugin] : [] } })
       case '/stats':
         if (state.statsGate) await state.statsGate.promise
         return state.stats === 200 ? answer({ ...stats, requests: state.statsRequests }) : answer({ error: 'Usage unavailable' }, state.stats)
-      case '/models/refresh': return answer({ sources: state.modelSources ?? {} })
+      case '/models/refresh':
+        return answer({ catalog: state.refreshedCatalog ?? fixtureCatalog, catalogSyncedAt: Date.now(), sources: state.modelSources ?? {} })
       case '/disclaimer': return answer({ acknowledged: true })
       case '/disclaimer/ack': return answer({ ok: true })
       case '/logout': state.authenticated = false; return answer({ ok: true })
@@ -624,6 +626,23 @@ test('desktop shell and routing remain usable while the usage endpoint is pendin
       state.stats = 200
       await page.getByRole('button', { name: '重试', exact: true }).evaluate(button => button.click())
       await page.getByTestId('usage-ready').waitFor()
+    })
+  } finally { statsGate.resolve() }
+})
+
+test('model refresh applies its returned catalog while startup usage is still pending', async () => {
+  const statsGate = Promise.withResolvers()
+  try {
+    await withSite({ statsGate, refreshedCatalog: [{ id: 'fixture/new', name: '新目录模型', routable: true }] }, async page => {
+      await goto(page, 'models')
+      const models = page.getByTestId('models-ready')
+      const previous = models.getByRole('button', { name: '测试模型：fixture/model' })
+      const updated = models.getByRole('button', { name: '测试模型：fixture/new' })
+      await previous.waitFor()
+      await models.getByRole('button', { name: '刷新清单', exact: true }).evaluate(button => button.click())
+      await updated.waitFor({ timeout: 2600 })
+      await models.getByText('模型清单已更新', { exact: true }).waitFor()
+      assert.equal(await previous.count(), 0)
     })
   } finally { statsGate.resolve() }
 })

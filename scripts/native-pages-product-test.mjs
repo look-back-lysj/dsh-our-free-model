@@ -128,7 +128,10 @@ test('DSH and standalone load actual isolated memory pages, save settings and re
       assert.equal(denied, 'PAGE_RPC_DENIED'); assert.equal(requests.filter(row => row.path.endsWith('/native/pages/rpc')).length, before)
       const field = id === 'middleware-nowledge-mem' ? 'spaceId' : id === 'middleware-aelios' ? 'identity' : 'project'
       const value = kind + '-saved-settings'
-      if (id === 'middleware-aelios') await frame.getByText('Routing and limits', { exact: true }).click()
+      if (id === 'middleware-aelios') {
+        const routing = frame.locator('summary').filter({ hasText: 'Routing and limits' })
+        if (!(await routing.evaluate(summary => summary.parentElement.open))) await routing.press('Enter')
+      }
       await frame.locator(`[name="${field}"]`).fill(value)
       const key = id === 'middleware-respire-memory' ? 'generationKey' : 'apiKey'
       await frame.locator(`[name="${key}"]`).fill(secret + '-' + id)

@@ -21,7 +21,7 @@ import { SponsorPage, SponsorNotice } from './sponsor'
 import { Feedback } from './feedback'
 import { FEEDBACK_ENABLED, hashPage, isCorePage, navigationFor, pageHref, pageIdsFor, pageLabel, permissionMatches } from './navigation'
 import { businessFailureResult, failureMessage, localizedFailure, management } from './management'
-import { advanceSession, sessionGeneration } from './session-events.mjs'
+import { advanceSession, eacPendingKey, sessionGeneration } from './session-events.mjs'
 import type { Host, ModelTestResult, Page, PluginPage as PluginPageRecord, RefreshOutcome, ServiceSettings, Stats, StatsIssue, Summary } from './types'
 import './app.css'
 import './workbench.css'
@@ -199,6 +199,7 @@ function App() {
   const usageInFlight = useRef<Promise<UsageResult> | undefined>(undefined)
   const authenticated = useRef(false)
   const settingsRevision = useRef(0)
+  const catalogRevision = useRef(0)
   const scrollPositions = useRef(new Map<Page, number>())
   const visibleScrollKey = useRef<Page | undefined>(undefined)
   const lastHash = useRef(location.hash)
@@ -216,6 +217,7 @@ function App() {
 
   function enterLogin(reason = '') {
     advanceSession()
+    try { sessionStorage.removeItem(eacPendingKey) } catch { /* browser storage is unavailable */ }
     loadInFlight.current = undefined
     usageInFlight.current = undefined
     authenticated.current = false
@@ -272,7 +274,8 @@ function App() {
   function loadData() {
     if (loadInFlight.current) return loadInFlight.current
     const epoch = sessionGeneration()
-    const revision = settingsRevision.current
+    const settingsAtRead = settingsRevision.current
+    const catalogAtRead = catalogRevision.current
     const summaryRead = management<Summary>('/summary', undefined, undefined, { timeoutMs: 10000 }).then(
       data => ({ data, readAt: Date.now() } as const), reason => ({ reason } as const),
     )
@@ -303,8 +306,16 @@ function App() {
       }
       authenticated.current = true
       const latest = summaryResult.data
-      setSummary(previous => revision !== settingsRevision.current && previous
-        ? { ...latest, settings: previous.settings } : latest)
+      setSummary(previous => {
+        if (!previous) return latest
+        return {
+          ...latest,
+          ...(settingsAtRead !== settingsRevision.current && { settings: previous.settings }),
+          ...(catalogAtRead !== catalogRevision.current && {
+            catalog: previous.catalog, catalogSyncedAt: previous.catalogSyncedAt,
+          }),
+        }
+      })
       setLastSync(summaryResult.readAt)
       setAccessDenied(false)
       setConnection(undefined)
@@ -429,10 +440,19 @@ function App() {
       }
     },
     refreshModels: async (probe, signal) => {
-      const result = await management<{ sources?: Record<string, { ok: boolean; skipped?: boolean | string }> }>(
-        '/models/refresh', { probe }, signal, { timeoutMs: 300000 },
-      )
-      if (!signal.aborted) await loadData()
+      const result = await management<Pick<Summary, 'catalog' | 'catalogSyncedAt'> & {
+        sources?: Record<string, { ok: boolean; skipped?: boolean | string }>
+      }>('/models/refresh', { probe }, signal, { timeoutMs: 300000 })
+      signal.throwIfAborted()
+      if (!Array.isArray(result?.catalog) || !Number.isFinite(result.catalogSyncedAt)) {
+        throw localizedFailure('manage.invalidResponse', { status: '200' })
+      }
+      // The mutation already returned the updated catalog. An older summary or
+      // an unrelated usage request must not decide when those models appear.
+      catalogRevision.current++
+      setSummary(previous => previous ? {
+        ...previous, catalog: result.catalog, catalogSyncedAt: result.catalogSyncedAt,
+      } : previous)
       return Object.entries(result.sources ?? {}).filter(([, source]) => source.ok === false && !source.skipped).map(([id]) => id)
     },
     saveSettings: async (settings: Partial<ServiceSettings>) => {
