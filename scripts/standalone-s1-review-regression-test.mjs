@@ -21,7 +21,7 @@ before(async () => {
   await once(server, 'listening')
   origin = 'http://127.0.0.1:' + server.address().port
   management.setPort(server.address().port)
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, ...(process.env.OFM_BROWSER_PATH ? { executablePath: process.env.OFM_BROWSER_PATH } : {}) })
 })
 after(async () => {
   await browser?.close()
@@ -74,8 +74,11 @@ async function withSite(options, run) {
       case '/summary':
         if (state.summary !== 200) return answer({ error: 'Summary unavailable' }, state.summary)
         return answer({ version: 'test', networkMode: 'fixture', baseUrl: origin, catalog: [{ id: 'fixture/model', name: '替身模型', routable: true }],
-          channels: { state: 'ready' }, settings, plugins: { pages: state.plugin ? [state.plugin] : [] } })
-      case '/stats': return state.stats === 200 ? answer({ ...stats, requests: state.statsRequests }) : answer({ error: 'Usage unavailable' }, state.stats)
+          channels: { state: 'ready' }, settings: state.paused ? { ...settings, enabled: false } : settings, plugins: { pages: state.plugin ? [state.plugin] : [] } })
+      case '/stats':
+        if (state.statsGate) await state.statsGate.promise
+        return state.stats === 200 ? answer({ ...stats, requests: state.statsRequests }) : answer({ error: 'Usage unavailable' }, state.stats)
+      case '/models/refresh': return answer({ sources: state.modelSources ?? {} })
       case '/disclaimer': return answer({ acknowledged: true })
       case '/disclaimer/ack': return answer({ ok: true })
       case '/logout': state.authenticated = false; return answer({ ok: true })
@@ -92,7 +95,21 @@ async function withSite(options, run) {
         return answer({ result: body.params.version })
       }
       case '/plugins':
-        return answer(state.pluginCenter ?? { ok: true })
+        return state.pluginListStatus === 503 ? answer({ error: 'PLUGIN_DIRECTORY_UNAVAILABLE' }, 503) : answer(state.pluginCenter ?? { ok: true })
+      case '/plugins/registry/refresh':
+        if (state.failAfterPluginRefresh) state.pluginListStatus = 503
+        return answer({ ok: true })
+      case '/channels/rpc': {
+        const { method } = route.request().postDataJSON()
+        if (method === 'usage.tokenLedger' || method === 'usage.tokenLedgerHistory') {
+          if (state.failLedger) return answer({ ok: false, error: { code: 'LEDGER_TEMPORARILY_UNAVAILABLE' } })
+          return answer({ ok: true, value: { snapshot: { entries: [], channels: [] }, history: [] } })
+        }
+        return answer({ ok: true, value: { statuses: {} } })
+      }
+      case '/models/test':
+        state.paused = true
+        return answer({ error: 'Inference paused', code: 'INFERENCE_PAUSED' }, 503)
       default: return answer({ ok: true })
     }
   })
@@ -589,5 +606,91 @@ test('P2.3 移动抽屉打开免责声明后，关闭回到导航按钮', async 
     await page.keyboard.press('Escape')
     await disclaimer.waitFor({ state: 'hidden' })
     assert.equal(await activeIs(menu), true)
+  })
+})
+
+test('desktop shell and routing remain usable while the usage endpoint is pending', async () => {
+  const statsGate = Promise.withResolvers()
+  try {
+    await withSite({ statsGate, stats: 503 }, async (page, state) => {
+      await goto(page, 'routing')
+      try {
+        await heading(page, '模型路由').waitFor({ timeout: 2600 })
+      } finally { statsGate.resolve() }
+      assert.equal(await page.locator('#app').getAttribute('data-page'), 'routing')
+      await page.locator('button[data-space="observe"]').filter({ visible: true }).first().evaluate(button => button.click())
+      await page.locator('a[data-page="usage"]').filter({ visible: true }).first().evaluate(link => link.click())
+      await heading(page, '暂时无法读取用量').waitFor()
+      state.stats = 200
+      await page.getByRole('button', { name: '重试', exact: true }).evaluate(button => button.click())
+      await page.getByTestId('usage-ready').waitFor()
+    })
+  } finally { statsGate.resolve() }
+})
+
+test('model directory refresh keeps the catalog and distinguishes failed sources from success', async () => {
+  await withSite({ modelSources: { free: { ok: false }, kilo: { ok: true }, sealed: { ok: false, skipped: true } } }, async (page, state) => {
+    await goto(page, 'models')
+    const models = page.getByTestId('models-ready')
+    await models.getByRole('button', { name: '刷新清单', exact: true }).evaluate(button => button.click())
+    const warning = models.getByRole('alert').filter({ hasText: '匿名模型' })
+    await warning.waitFor()
+    assert.equal(await warning.getByText(/EAC 协付/).count(), 0)
+    assert.equal(await models.getByText('模型清单已更新', { exact: true }).count(), 0)
+    await models.getByTestId('model-result-count').waitFor()
+    state.modelSources.free.ok = true
+    await warning.getByRole('button', { name: '重试', exact: true }).evaluate(button => button.click())
+    await models.getByText('模型清单已更新', { exact: true }).waitFor()
+    assert.equal(await warning.count(), 0)
+  })
+})
+
+test('plugin refresh publishes success only when the refreshed list can be read', async () => {
+  const pluginCenter = { installed: [], registry: null, pages: [], audit: [], updates: [],
+    settings: { developerPlugins: false, autoUpdateExtensions: false } }
+  await withSite({ pluginCenter, failAfterPluginRefresh: true }, async (page, state) => {
+    await goto(page, 'plugins')
+    await heading(page, '还没有安装插件').waitFor()
+    const surface = page.getByTestId('plugins-page')
+    const button = surface.getByRole('button', { name: '刷新市场', exact: true })
+    await button.evaluate(control => control.click())
+    const failure = surface.getByRole('alert').filter({ hasText: 'PLUGIN_DIRECTORY_UNAVAILABLE' })
+    await failure.waitFor()
+    const success = surface.getByRole('status').filter({ hasText: '插件市场已刷新' })
+    assert.equal(await success.count(), 0)
+    state.pluginListStatus = 200
+    state.failAfterPluginRefresh = false
+    await button.evaluate(control => control.click())
+    await success.waitFor()
+    assert.equal(await failure.count(), 0)
+  })
+})
+
+test('desktop channel ledger and logs show RPC errors and can be retried separately', async () => {
+  await withSite({ failLedger: true }, async (page, state) => {
+    await goto(page, 'channels')
+    for (const name of ['渠道用量', '请求日志']) {
+      state.failLedger = true
+      await page.getByRole('tab', { name, exact: true }).evaluate(control => control.click())
+      const panel = page.getByRole('tabpanel', { name, exact: true })
+      const failure = panel.getByRole('alert').filter({ hasText: 'LEDGER_TEMPORARILY_UNAVAILABLE' })
+      await failure.waitFor()
+      assert.equal(await panel.locator('.ofm_skel').count(), 0)
+      state.failLedger = false
+      await panel.getByRole('button', { name: '刷新', exact: true }).evaluate(control => control.click())
+      await failure.waitFor({ state: 'detached' })
+    }
+  })
+})
+
+test('a stale enabled model page reconciles a server-side pause', async () => {
+  await withSite({}, async (page) => {
+    await goto(page, 'models')
+    const test = page.getByRole('button', { name: '测试模型：fixture/model' })
+    await test.waitFor()
+    assert.equal(await test.isEnabled(), true)
+    await test.evaluate(control => control.click())
+    await page.getByText('推理服务已暂停，请先在服务设置中启用。', { exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelector('button[aria-label="测试模型：fixture/model"]')?.getAttribute('aria-disabled') === 'true')
   })
 })

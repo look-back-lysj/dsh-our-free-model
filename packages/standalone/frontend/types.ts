@@ -251,7 +251,7 @@ export interface Host {
   logout(): Promise<void>
   error(error: Error): void
   testModel(model: string, signal: AbortSignal): Promise<ModelTestResult>
-  refreshModels(probe: boolean, signal: AbortSignal): Promise<void>
+  refreshModels(probe: boolean, signal: AbortSignal): Promise<string[]>
   saveSettings(settings: Partial<ServiceSettings>): Promise<ServiceSettings>
   /** Lift the cooldown on every free-lane exit; returns how many were cleared. */
   clearLaneExits(): Promise<number>

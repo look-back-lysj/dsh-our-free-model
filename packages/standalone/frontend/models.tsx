@@ -229,13 +229,18 @@ export function Models({ summary, host, active, preparing }: { summary: Summary;
           setError(t.format('mdl.testRefreshFailed', { detail }))
         }
       } else {
-        await host.refreshModels(kind === 'probe', controller.signal)
+        const failedSources = await host.refreshModels(kind === 'probe', controller.signal)
         if (!isCurrent()) return
-        setMessage(kind === 'probe' ? t('mdl.probeDone') : t('mdl.refreshDone'))
+        if (failedSources.length > 0) {
+          const labels = failedSources.map(id => channelName(id === 'free' ? 'anonymous' : id === 'sealed' ? 'eac' : id))
+          setError(t.format('mdl.refreshIncomplete', { sources: new Intl.ListFormat(numLocale()).format(labels) }))
+        } else setMessage(kind === 'probe' ? t('mdl.probeDone') : t('mdl.refreshDone'))
       }
     } catch (reason) {
       if (!isCurrent()) return
-      const detail = reason instanceof Error ? reason.name === 'TimeoutError' ? t('mdl.timeoutRetry') : reason.message : t('err.operationFailed')
+      const paused = reason instanceof Error && 'code' in reason && reason.code === 'INFERENCE_PAUSED'
+      const detail = paused ? t('mdl.pausedDuringTest')
+        : reason instanceof Error ? reason.name === 'TimeoutError' ? t('mdl.timeoutRetry') : reason.message : t('err.operationFailed')
       if (kind === 'test' && model) setTest({ model, state: 'error', error: detail })
       else {
         if (reason instanceof Error && 'status' in reason && typeof reason.status === 'number') setFailureStatus(reason.status)

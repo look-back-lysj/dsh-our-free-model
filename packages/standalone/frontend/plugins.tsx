@@ -466,10 +466,10 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
     if (busy !== '') return
     setBusy('refresh')
     setError('')
+    setNotice('')
     try {
       await host.request('/plugins/registry/refresh', {}, 60_000)
-      await load(true)
-      setNotice('插件市场已刷新')
+      if (await load(true)) setNotice('插件市场已刷新')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '市场刷新失败')
     } finally {

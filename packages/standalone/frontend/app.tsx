@@ -22,7 +22,7 @@ import { Feedback } from './feedback'
 import { FEEDBACK_ENABLED, hashPage, isCorePage, navigationFor, pageHref, pageIdsFor, pageLabel, permissionMatches } from './navigation'
 import { businessFailureResult, failureMessage, localizedFailure, management } from './management'
 import { advanceSession, sessionGeneration } from './session-events.mjs'
-import type { Host, Page, PluginPage as PluginPageRecord, RefreshOutcome, ServiceSettings, Stats, StatsIssue, Summary } from './types'
+import type { Host, ModelTestResult, Page, PluginPage as PluginPageRecord, RefreshOutcome, ServiceSettings, Stats, StatsIssue, Summary } from './types'
 import './app.css'
 import './workbench.css'
 import './plugins.css'
@@ -276,7 +276,7 @@ function App() {
     const summaryRead = management<Summary>('/summary', undefined, undefined, { timeoutMs: 10000 }).then(
       data => ({ data, readAt: Date.now() } as const), reason => ({ reason } as const),
     )
-    const pending = Promise.all([summaryRead, readUsage()]).then(([summaryResult, statsResult]): RefreshOutcome | undefined => {
+    const summaryReady = summaryRead.then(summaryResult => {
       if (epoch !== sessionGeneration()) return
       if ('reason' in summaryResult) {
         setNotice(previous => previous?.refreshSuccess ? undefined : previous)
@@ -305,14 +305,18 @@ function App() {
       const latest = summaryResult.data
       setSummary(previous => revision !== settingsRevision.current && previous
         ? { ...latest, settings: previous.settings } : latest)
-      const usage = applyUsage(statsResult)
       setLastSync(summaryResult.readAt)
       setAccessDenied(false)
       setConnection(undefined)
       setConnectionTimedOut(false)
       setMode('ready')
-      return usage
-    }).finally(() => { if (loadInFlight.current === pending) loadInFlight.current = undefined })
+      return true
+    })
+    // Only usage-dependent views wait for statistics. The local management shell
+    // is available as soon as its authenticated summary is ready.
+    const pending = Promise.all([summaryReady, readUsage()]).then(([ready, statsResult]) =>
+      ready && epoch === sessionGeneration() ? applyUsage(statsResult) : undefined,
+    ).finally(() => { if (loadInFlight.current === pending) loadInFlight.current = undefined })
     loadInFlight.current = pending
     return pending
   }
@@ -417,10 +421,19 @@ function App() {
     getApiKey: async () => (await management<{ key: string }>('/key')).key,
     rotateKey: async () => (await management<{ key: string }>('/key/rotate', { confirm: true })).key,
     error: reportError,
-    testModel: (model, signal) => management('/models/test', { model }, signal, { timeoutMs: 330000 }),
+    async testModel(model, signal) {
+      try { return await management<ModelTestResult>('/models/test', { model }, signal, { timeoutMs: 330000 }) }
+      catch (reason) {
+        if (!signal.aborted && reason instanceof Error && 'code' in reason && reason.code === 'INFERENCE_PAUSED') recover()
+        throw reason
+      }
+    },
     refreshModels: async (probe, signal) => {
-      await management('/models/refresh', { probe }, signal, { timeoutMs: 300000 })
+      const result = await management<{ sources?: Record<string, { ok: boolean; skipped?: boolean | string }> }>(
+        '/models/refresh', { probe }, signal, { timeoutMs: 300000 },
+      )
       if (!signal.aborted) await loadData()
+      return Object.entries(result.sources ?? {}).filter(([, source]) => source.ok === false && !source.skipped).map(([id]) => id)
     },
     saveSettings: async (settings: Partial<ServiceSettings>) => {
       const value = await management<{ settings: ServiceSettings }>('/settings', settings)
@@ -610,6 +623,8 @@ function App() {
   const usageUnavailable = page === 'usage' && !stats
   const blockedPage = missingPlugin || permission === page || usageUnavailable
   const statsPermission = statsIssue === 'permission'
+  const loadingInitialUsage = !stats && !statsIssue && !connection
+  const loadingUsage = checkingUsage || loadingInitialUsage
   const statsStale = Boolean(statsIssue || connection)
   const cachedUsageNotice = statsIssue === 'read' && stats && statsPage && !connection ? t('atlas.statsCached') : undefined
   const usageRetryLabel = checkingUsage ? t('atlas.statsRetrying') : cachedUsageNotice
@@ -619,15 +634,17 @@ function App() {
     actions={<Button onClick={backToPlugins}>{t('atlas.backPlugins')}</Button>} />
   else if (permission === page) content = <PageState kind="permission" context={pageLabel(navigation, page)} title={t('atlas.permission')} detail={t('atlas.permissionDetail')} focus
     actions={<><Button onClick={switchLogin}>{t('atlas.switchLogin')}</Button><Button variant="ghost" onClick={() => navigate('overview')}>{t('atlas.backOverview')}</Button></>} />
-  else if (usageUnavailable) content = <PageState kind={statsPermission ? 'permission' : 'error'}
-    context={t('nav.usage')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
-    detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
-    actions={<><Button busy={checkingUsage} onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>
-      {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
+  else if (usageUnavailable) content = loadingInitialUsage
+    ? <PageState kind="loading" context={t('nav.usage')} title={t('ui.loadingPage')} />
+    : <PageState kind={statsPermission ? 'permission' : 'error'}
+      context={t('nav.usage')} title={t(statsPermission ? 'atlas.statsPermission' : 'atlas.statsFailed')}
+      detail={t(statsPermission ? 'atlas.statsPermissionDetail' : 'atlas.statsDetail')}
+      actions={<><Button busy={checkingUsage} onClick={event => retryUsage(event.currentTarget)}>{t('action.retry')}</Button>
+        {statsPermission && <Button variant="ghost" onClick={switchLogin}>{t('atlas.switchLogin')}</Button>}</>} />
   else if (pluginPage) content = <PluginPage key={page} page={pluginPage} onNotice={message => setNotice({ message })} onBack={backToPlugins} />
   else switch (page) {
     case 'overview': content = <Overview summary={summary} stats={stats} statsPermission={statsPermission}
-      service={service} summaryReadAt={lastSync} usageReadAt={usageReadAt} checkingUsage={checkingUsage} cachedUsageNotice={cachedUsageNotice} host={host}
+      service={service} summaryReadAt={lastSync} usageReadAt={usageReadAt} checkingUsage={loadingUsage} cachedUsageNotice={cachedUsageNotice} host={host}
       onRetryUsage={retryUsage} onSwitchLogin={switchLogin} onRefresh={refresh} />; break
     case 'native': content = <NativeMount host={host} />; break
     case 'plugins': content = <Plugins summary={summary} host={host} active />; break

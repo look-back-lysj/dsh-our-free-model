@@ -94,7 +94,7 @@ export function responseFailure(status: number, value: any, body?: unknown, path
   const message = installKey
     ? failureText(undefined, t(installKey), code, body)
     : failureText(reason, responseFallback(status, value, path, body), code, body)
-  return withDisplayMessage(Object.assign(new Error(message), { status }))
+  return withDisplayMessage(Object.assign(new Error(message), { status, code }))
 }
 
 /**

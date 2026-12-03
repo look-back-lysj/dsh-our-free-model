@@ -323,6 +323,17 @@ try {
     } finally { fs.renameSync = nativeRename }
     assert.equal((await request('/api/management/settings', { body: { enabled: true } })).status, 200)
   })
+  await check('协付坏链接和已取消请求不会成为上游故障', async () => {
+    const invalidLogin = await request('/api/management/eac/login/poll')
+    assert.equal(invalidLogin.status, 400)
+    assert.deepEqual(await invalidLogin.json(), { error: 'bad-link' })
+    const localLogin = 'r'.repeat(32)
+    const cancelledLogin = await request('/api/management/eac/login/cancel?link=' + localLogin, { body: {} })
+    assert.equal(cancelledLogin.status, 200)
+    const cancelledPoll = await request('/api/management/eac/login/poll?link=' + localLogin)
+    assert.equal(cancelledPoll.status, 410)
+    assert.deepEqual(await cancelledPoll.json(), { error: 'cancelled' })
+  })
   await check('刷新不默认推理，主动探测和单模型测试执行核心并写入统计', async () => {
     const before = calls
     assert.equal((await request('/api/management/models/refresh', { body: {} })).status, 200)

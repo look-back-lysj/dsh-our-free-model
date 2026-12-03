@@ -818,7 +818,7 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
         else if (route === '/eac/logout') result = await eac.logout()
       }
       if (result === undefined) throw fail(404, msg(req, 'EAC 接口不存在', 'EAC endpoint not found'))
-      if (result.error) throw fail(502, result.error)
+      if (result.error) throw fail(result.error === 'bad-link' ? 400 : result.error === 'cancelled' ? 410 : 502, result.error)
       if (result.ok === false) throw fail(500, msg(req, '无法移除本地授权', 'Unable to remove local authorization'))
       json(res, 200, result)
     } else if (method === 'GET' && pathname === `${PREFIX}/disclaimer`) {
@@ -875,7 +875,9 @@ export function createManagement({ stores, runtime, channels, eac, subscriptions
       json(res, 200, { ...summary(), sources })
     } else if (method === 'POST' && pathname === `${PREFIX}/models/test`) {
       const body = await readBody(req)
-      if (stores.settings.get().enabled === false) throw fail(503, msg(req, '推理服务已暂停，请先在服务设置中启用', 'Inference service paused; enable it in settings first'))
+      if (stores.settings.get().enabled === false) return json(res, 503, {
+        code: 'INFERENCE_PAUSED', error: msg(req, '推理服务已暂停，请先在服务设置中启用', 'Inference service paused; enable it in settings first'),
+      })
       if (typeof body.model !== 'string' || body.model.length > 300) throw fail(400, msg(req, '请选择有效模型', 'Select a valid model'))
       const controller = new AbortController()
       const abort = () => controller.abort()

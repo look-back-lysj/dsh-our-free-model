@@ -17,6 +17,12 @@ replaceOnce("api('/pool', { timeout: 25_000 })", "api('/eac/pool', { timeout: 25
 replaceOnce("...body === undefined ? {} : { body: JSON.stringify(body) },", "body: JSON.stringify(body ?? {}),")
 replaceOnce("h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },",
   "h(PageHero, { title: t('dash.title'), sub: t('dash.sub') },")
+// Keep the shared refresh controls, but show failures in both desktop tabs.
+const ledgerError = "ledger.status === 'error' ? h('div', { className: 'ofm_callout', role: 'alert' }, ledger.error) : null,"
+replaceOnce("        !loaded ? h('div', { className: 'ofm_chanwrap' }",
+  "        " + ledgerError + "\n        ledger.status === 'loading' ? h('div', { className: 'ofm_chanwrap' }")
+replaceOnce("        ledger.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,",
+  "        " + ledgerError + "\n        ledger.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,")
 let record
 vm.runInNewContext(source, { window: { __ModuleLoader__: { load: value => { record = value } } } })
 const shared = record.factory(() => ({})).standalone
