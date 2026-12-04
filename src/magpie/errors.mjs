@@ -1,12 +1,20 @@
+// The source module and release bundle share this brand in the same process.
+const workbenchErrorCode = Symbol.for('ofm.magpie.WorkbenchError.code')
+
 export class WorkbenchError extends Error {
-  constructor(code) { super(code); this.name = 'WorkbenchError'; this.code = code }
+  constructor(code) {
+    super(code)
+    this.name = 'WorkbenchError'
+    this.code = code
+    Object.defineProperty(this, workbenchErrorCode, { value: code })
+  }
 }
 export function fail(code) { throw new WorkbenchError(code) }
 export function safe(error, fallback = 'MAGPIE_FAILED') { return error instanceof WorkbenchError ? error : new WorkbenchError(fallback) }
 /** Fixed public error projection shared by both owner HTTP surfaces. */
 export function workbenchHttpFailure(error) {
-  if (error instanceof WorkbenchError && /^MAGPIE_[A-Z0-9_]{1,100}$/.test(error.code)) {
-    const code = error.code
+  const code = error instanceof Error ? Object.getOwnPropertyDescriptor(error, workbenchErrorCode)?.value : undefined
+  if (typeof code === 'string' && /^MAGPIE_[A-Z0-9_]{1,100}$/.test(code)) {
     const status = /CANCELLED$/.test(code) ? 499 : /TIMEOUT$/.test(code) ? 504
       : /(?:NOT_READY|CLOSED|NOT_AVAILABLE)$/.test(code) ? 503
         : /(?:BUSY|CONFLICT|STALE|IN_USE)$/.test(code) ? 409 : 400

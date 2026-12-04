@@ -57,12 +57,8 @@ replaceOnce(`        return () => { alive = false; clearTimeout(timer) }
       }, [pending, refresh, request, canPoll, onPollForbidden])`)
 replaceOnce("h(PageHero, { t, titleKey: 'dash.title', subKey: 'dash.sub' },",
   "h(PageHero, { title: t('dash.title'), sub: t('dash.sub') },")
-// Keep the shared refresh controls, but show failures in both desktop tabs.
-const ledgerError = "ledger.status === 'error' ? h('div', { className: 'ofm_callout', role: 'alert' }, ledger.error) : null,"
-replaceOnce("        !loaded ? h('div', { className: 'ofm_chanwrap' }",
-  "        " + ledgerError + "\n        ledger.status === 'loading' ? h('div', { className: 'ofm_chanwrap' }")
-replaceOnce("        ledger.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,",
-  "        " + ledgerError + "\n        ledger.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,")
+// Ledger and log failures now render from client.js itself, keeping the last
+// reading visible in both the plugin and the desktop tabs.
 let record
 vm.runInNewContext(source, { window: { __ModuleLoader__: { load: value => { record = value } } } })
 const shared = record.factory(() => ({})).standalone

@@ -753,6 +753,13 @@ window.__ModuleLoader__.load({
         'dash.recentTitle': '总览 · 最近请求',
         'dash.recentHint': '来自渠道包的逐请求账本：时间、账号、首字延迟、生成速度与 Token 细分。',
         'dash.empty': '暂无数据——通过渠道模型发起一次对话后，这里就会开始记录。',
+        'dash.lastRead': '上次读数：{time}',
+        'dash.stale': '上次读数 {time} · 刷新失败：{reason}',
+        'dash.readFailed': '读取失败：{reason}',
+        'dash.permission': '当前管理会话没有读取这项数据的权限。请切换到有权限的会话后重试。',
+        'dash.sessionExpired': '管理会话已失效，请重新登录后重试。',
+        'dash.retryRead': '重试读取',
+        'dash.reading': '正在读取…',
         'dash.accountsTitle': '各账号用量透视与模型消耗分布',
         'dash.accountsHint': '按账号汇总请求数与 Token 细分，附调用量最高的模型。',
         'dash.modelsTitle': '模型性能指标与用量一览',
@@ -787,6 +794,8 @@ window.__ModuleLoader__.load({
         'logs.empty': '还没有请求记录。',
         'logs.page': '第 {page} 页 / 共 {pages} 页',
         'logs.windowNote': '逐条日志保留最近窗口；历史只保留按日聚合（约 90 天），数据看板的「全部历史」即来源于此。',
+        'logs.full': '全文',
+        'logs.collapse': '收起',
         'gw.title': '网关设置',
         'gw.sub': '把渠道模型以 OpenAI 兼容接口发给本机与局域网工具：端点、密钥与转发端口都在这里。',
         'gw.gatewayTitle': '渠道模型网关（OpenAI 兼容）',
@@ -1852,6 +1861,13 @@ window.__ModuleLoader__.load({
         'dash.recentTitle': 'Overview · Recent requests',
         'dash.recentHint': 'From the pack\'s per-request ledger: time, account, TTFT, speed and the token breakdown.',
         'dash.empty': 'Nothing yet — one conversation through a channel model starts the record.',
+        'dash.lastRead': 'Last read: {time}',
+        'dash.stale': 'Last read {time} · refresh failed: {reason}',
+        'dash.readFailed': 'Could not read: {reason}',
+        'dash.permission': 'This management session cannot read this data. Switch to a session with permission and try again.',
+        'dash.sessionExpired': 'The management session expired. Sign in again and retry.',
+        'dash.retryRead': 'Retry',
+        'dash.reading': 'Reading…',
         'dash.accountsTitle': 'Per-account usage & model mix',
         'dash.accountsHint': 'Requests and token breakdown per account, with the most-used models.',
         'dash.modelsTitle': 'Model performance & usage',
@@ -1886,6 +1902,8 @@ window.__ModuleLoader__.load({
         'logs.empty': 'No requests recorded yet.',
         'logs.page': 'Page {page} of {pages}',
         'logs.windowNote': 'Per-request rows cover a recent window only; history is kept as daily aggregates (~90 days) — the dashboard\'s "All time" reads those.',
+        'logs.full': 'Full text',
+        'logs.collapse': 'Collapse',
         'gw.title': 'Gateway settings',
         'gw.sub': 'Serve the channel models over an OpenAI-compatible API to this machine and the LAN: endpoint, key and relay port live here.',
         'gw.gatewayTitle': 'Channel gateway (OpenAI compatible)',
@@ -2403,6 +2421,36 @@ window.__ModuleLoader__.load({
 .ofm_table tbody tr:hover td{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 5%,transparent)}
 .ofm_table tr:last-child td{border-bottom:0}
 .ofm_num{text-align:right}
+/* 运行日志需要保留所有列。长标识在宽表中截断，窄容器按行展示同一组字段。 */
+.ofm_logwrap{container-type:inline-size}
+.ofm_logtable{min-width:0;table-layout:fixed}
+.ofm_logtable :is(th,td){padding-inline:5px;white-space:normal;overflow-wrap:anywhere}
+.ofm_logtable th:first-child{width:14%}
+.ofm_logtable th:nth-child(n+2):nth-child(-n+4){width:10%}
+.ofm_logtable .ofm_badge{white-space:normal}
+.ofm_logvalue{display:flex;align-items:baseline;gap:6px;width:100%;max-width:100%;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.ofm_logvalue:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;border-radius:4px}
+.ofm_logtext{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofm_loghint{flex:none;font-size:9.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary);text-decoration:underline;text-underline-offset:2px;opacity:0;transition:opacity .16s ease}
+.ofm_logvalue:hover .ofm_loghint,.ofm_logvalue:focus-visible .ofm_loghint{opacity:1;color:var(--dsw-alias-label-secondary)}
+.ofm_logvalue.is-open .ofm_logtext{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.ofm_loglabel{display:none}
+.ofm_ledgerwarn{margin:10px 0}
+.ofm_ledgerwarnbody{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.ofm_ledgerwarnmsg{min-width:0;flex:1 1 260px;overflow-wrap:anywhere}
+.ofm_ledgerretry{flex:none}
+@container (max-width:680px){
+ .ofm_logtable,.ofm_logtable tbody{display:block}
+ .ofm_logtable thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .ofm_logtable tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding-block:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+ .ofm_logtable tbody tr:last-child{border-bottom:0}
+ .ofm_logtable td{display:block;min-width:0;padding:0;border:0;text-align:start}
+ .ofm_logtable td:first-child{grid-column:1/-1}
+ .ofm_loglabel{display:block;margin-bottom:3px;font-size:10.5px;color:var(--dsw-alias-label-secondary);font-weight:500}
+ .ofm_logtext{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
+ .ofm_logvalue.is-open .ofm_logtext{display:block;-webkit-line-clamp:unset;overflow:visible}
+ .ofm_loghint{opacity:1}
+}
 /* ══ 按钮（分层状态） ══════════════════════════════════════════════════ */
 .ofm_btn{font:inherit;font-size:12px;font-weight:580;padding:6px 14px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-bg-layer-3) 84%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 5%),0 1px 2px rgb(0 0 0 / 6%);color:var(--dsw-alias-label-primary);cursor:pointer;transition:transform .18s var(--ease-instrument),border-color .2s var(--ease-instrument),background .2s var(--ease-instrument),box-shadow .22s var(--ease-instrument),opacity .16s ease}
 .ofm_btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 62%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-layer-3));transform:translateY(-1px);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 3px 8px rgb(0 0 0 / 9%)}
@@ -2512,8 +2560,9 @@ window.__ModuleLoader__.load({
 /* ══ 进度条 ════════════════════════════════════════════════════════════ */
 .ofm_prog{height:4px;border-radius:99px;background:var(--dsw-alias-bg-layer-1);box-shadow:inset 0 1px 2px rgb(0 0 0 / 6%);overflow:hidden}
 .ofm_prog i{display:block;height:100%;width:40%;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,transparent),var(--dsw-alias-state-business-primary));animation:ofm-prog-slide 1.1s ease-in-out infinite}
-.ofm_prog i{position:relative;overflow:hidden}
+.ofm_prog i{position:relative;overflow:hidden;pointer-events:none}
 .ofm_prog i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 60%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:ofm-prog-shine 1.6s ease-in-out infinite}
+.ofm_upstatus:empty{position:absolute;margin:0}
 @keyframes ofm-prog-shine{0%{transform:translateX(-100%)}60%,100%{transform:translateX(100%)}}
 @keyframes ofm-prog-slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
 /* ══ Toast（fixed 到视口，浮在所有层之上） ════════════════════════════ */
@@ -3294,8 +3343,11 @@ window.__ModuleLoader__.load({
 .ofm_root[data-ofm-effects="off"],
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *){
  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;
- animation:none!important;transition:none!important;will-change:auto!important;
+ transition:none!important;will-change:auto!important;
 }
+/* 升级进度属于操作反馈，仍遵守下方的后台暂停与减少动效规则。 */
+.ofm_root[data-ofm-effects="off"],
+.ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *):not(:where(.ofm_prog > i)){animation:none!important}
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::before,
 .ofm_root[data-ofm-effects="off"] :not(.ofm_tank):not(.ofm_tank *)::after{
  animation:none!important;transition:none!important;filter:none!important;
@@ -3310,6 +3362,7 @@ window.__ModuleLoader__.load({
 .ofm_root[data-ofm-active="false"] *::after{animation-play-state:paused!important}
 @media(prefers-reduced-motion:reduce){
  .ofm_root *,.ofm_root *::before,.ofm_root *::after{animation:none!important;transition:none!important}
+ .ofm_prog i{margin-inline:auto}
 }
 
 /* Preserve the upstream horizontal navigation within narrow settings panes. */
@@ -5670,7 +5723,7 @@ window.__ModuleLoader__.load({
           h('div', null, t('upgrade.recovery'),
             data.recoveryBackup ? h('p', { className: 'ofm_note' }, `${t('upgrade.backup')}: ${data.recoveryBackup}`) : null)) : null,
         !managed && data?.versionMismatch === true ? h('div', { className: 'ofm_callout' }, t('upgrade.mismatch')) : null,
-        !managed && message !== '' ? h('p', { className: 'ofm_note' }, message) : null,
+        !managed ? h('p', { className: 'ofm_note ofm_upstatus', role: 'status' }, message) : null,
         !managed && (error || data?.error) ? h('div', { className: 'ofm_callout ofm_error' }, t('upgrade.failed').replace('{message}', error || data.error)) : null,
         notes.length > 0 ? h('div', { className: 'ofm_sec', style: { gap: 4 } },
           h('span', { className: 'ofm_note' }, t('upgrade.notes')),
@@ -7098,19 +7151,88 @@ window.__ModuleLoader__.load({
 
     function useLedger(props) {
       const { available, rpc } = useChannelRpc(props.ctx)
-      const [state, setState] = useState({ status: 'loading', history: [], snapshot: null, error: '' })
+      const [state, setState] = useState({ status: 'loading', history: [], snapshot: null, totals: null, error: '', errorStatus: 0, permission: false, lastSuccessAt: 0, refreshing: false })
       const load = useCallback(async () => {
         if (!available) { setState(current => ({ ...current, status: 'unavailable', error: 'no-connection' })); return }
+        setState(current => current.lastSuccessAt > 0
+          ? { ...current, refreshing: true }
+          : { ...current, status: 'loading', refreshing: false })
         try {
           const [ledger, history] = await Promise.all([
             rpc('usage.tokenLedger', { limit: 400 }, 60_000),
             rpc('usage.tokenLedgerHistory', { sinceDays: 90 }, 60_000),
           ])
-          setState({ status: 'ready', snapshot: ledger?.snapshot ?? null, history: history?.history ?? [], totals: history?.totals ?? null, error: '' })
-        } catch (error) { setState(current => ({ ...current, status: 'error', error: String(error?.message ?? error) })) }
+          if (ledger?.error !== undefined || history?.error !== undefined) {
+            throw new Error(String(ledger?.error ?? history?.error))
+          }
+          setState({ status: 'ready', snapshot: ledger?.snapshot ?? null, history: history?.history ?? [], totals: history?.totals ?? null, error: '', errorStatus: 0, permission: false, lastSuccessAt: Date.now(), refreshing: false })
+        } catch (error) {
+          const failure = ledgerFailure(error)
+          // A transient read failure must not erase the last reading. Keep the
+          // snapshot/history on state and let the page mark it stale.
+          setState(current => ({ ...current, status: 'error', refreshing: false, error: failure.message, errorStatus: failure.status, permission: failure.permission }))
+        }
       }, [available, rpc])
       useEffect(() => { void load() }, [load])
       return { ...state, reload: load }
+    }
+
+    function ledgerFailure(error) {
+      const status = Number(error?.status ?? error?.statusCode ?? 0)
+      const message = String(error?.message ?? error ?? '').trim().replace(/\s+/g, ' ')
+      const permission = status === 401 || status === 403
+        || /(?:^|\D)(401|403)(?:\D|$)/.test(message)
+        || /forbidden|permission|unauthori[sz]ed|无权|没有权限|未授权/i.test(message)
+      return { status, permission, message: (message || '读取失败').slice(0, 240) }
+    }
+
+    function formatReadTime(at, t) {
+      try { return new Date(at).toLocaleString(t.locale || undefined, { dateStyle: 'medium', timeStyle: 'short' }) }
+      catch { return new Date(at).toLocaleString() }
+    }
+
+    /** The last reading stays readable; a failed refresh is an annotation. */
+    function LedgerFailure(props) {
+      const { t, ledger, onRetry } = props
+      if (ledger.status !== 'error') return null
+      const when = ledger.lastSuccessAt > 0 ? formatReadTime(ledger.lastSuccessAt, t) : ''
+      const lastRead = when ? t('dash.lastRead').replace('{time}', when) : ''
+      const body = ledger.permission
+        ? [(ledger.errorStatus === 401 ? t('dash.sessionExpired') : t('dash.permission')), lastRead].filter(Boolean).join(' · ')
+        : ledger.lastSuccessAt > 0
+          ? t('dash.stale').replace('{time}', when).replace('{reason}', ledger.error)
+          : t('dash.readFailed').replace('{reason}', ledger.error)
+      return h('div', { className: 'ofm_callout ofm_error ofm_ledgerwarn', role: 'alert' },
+        h('div', { className: 'ofm_ledgerwarnbody' },
+          h('span', { className: 'ofm_ledgerwarnmsg' }, body),
+          h('button', {
+            type: 'button',
+            className: 'ofm_btn ghost ofm_ledgerretry',
+            disabled: ledger.refreshing,
+            'aria-busy': ledger.refreshing ? 'true' : undefined,
+            onClick: onRetry,
+          }, ledger.refreshing ? t('dash.reading') : t('dash.retryRead'))))
+    }
+
+    /** Retry keeps the table in place and returns focus to a stable control. */
+    function useLedgerRetry(ledger) {
+      const tableRef = useRef(null)
+      const refreshRef = useRef(null)
+      const retry = useCallback(event => {
+        const trigger = event?.currentTarget ?? null
+        const before = tableRef.current?.getBoundingClientRect().top
+        void (async () => {
+          await ledger.reload()
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const after = tableRef.current?.getBoundingClientRect().top
+            if (before !== undefined && after !== undefined && Math.abs(after - before) > 1
+              && typeof window.scrollBy === 'function') window.scrollBy(0, after - before)
+            if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true })
+            else if (refreshRef.current) refreshRef.current.focus({ preventScroll: true })
+          }))
+        })()
+      }, [ledger.reload])
+      return { tableRef, refreshRef, retry }
     }
 
     /** KPI cards: one reading per card, exactly like the gateway consoles. */
@@ -7126,7 +7248,9 @@ window.__ModuleLoader__.load({
       const { t, ctx } = props
       const ledger = useLedger(props)
       const [scope, setScope] = useState('today')
-      const loaded = ledger.status === 'ready'
+      const { tableRef, refreshRef, retry } = useLedgerRetry(ledger)
+      const stale = ledger.status === 'error' && ledger.lastSuccessAt > 0
+      const loaded = ledger.status === 'ready' || stale
       // 今日 = the pack's live snapshot (its in-memory day tree); 全部 = the
       // persisted day aggregation, merged back into one tree. The grand
       // cumulative number always reads the history total — even on 今日 —
@@ -7160,8 +7284,10 @@ window.__ModuleLoader__.load({
               key, type: 'button', 'aria-pressed': scope === key ? 'true' : 'false',
               onClick: () => setScope(key),
             }, key === 'today' ? t('dash.today') : t('dash.all')))),
-          h(Button, { onClick: () => void ledger.reload() }, t('dash.refresh'))),
-        !loaded ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
+          h('button', { ref: refreshRef, type: 'button', className: 'ofm_btn', onClick: retry }, t('dash.refresh'))),
+        h(LedgerFailure, { t, ledger, onRetry: retry }),
+        ledger.status === 'loading' && ledger.lastSuccessAt === 0
+          ? h('div', { className: 'ofm_chanwrap' }, [0, 1, 2].map(i => h('div', { className: 'ofm_skel', key: i, style: { minHeight: 120 } }))) : null,
         loaded ? h('div', { className: 'ofm_kpis' },
           h(KpiCard, { label: scope === 'today' ? t('dash.kpiToday') : t('dash.kpiScopeAll'), value: fmtInt(tokenTotal), sub: `${t('dash.input')} ${fmtInt(totals.inputTokens)} · ${t('dash.output')} ${fmtInt(totals.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(totals.reasoningTokens)}` }),
           h(KpiCard, { label: t('dash.kpiCumulative'), value: fmtInt((cumulative.inputTokens ?? 0) + (cumulative.outputTokens ?? 0)), sub: `${t('dash.input')} ${fmtInt(cumulative.inputTokens)} · ${t('dash.output')} ${fmtInt(cumulative.outputTokens)} · ${t('dash.reasoning')} ${fmtInt(cumulative.reasoningTokens)}` }),
@@ -7170,7 +7296,7 @@ window.__ModuleLoader__.load({
           h(KpiCard, { label: t('dash.kpiRequests'), value: fmtInt(totals.requests), sub: `${t('dash.successRate')} ${fmtPct(totals.requests - totals.errors, totals.requests)} · ${t('dash.failed')} ${fmtInt(totals.errors)}`, tone: totals.errors > 0 ? 'warn' : '' })) : null,
         loaded ? h(Section, { title: t('dash.recentTitle'), hint: t('dash.recentHint') },
           entries.length === 0 ? h('p', { className: 'ofm_note' }, t('dash.empty'))
-            : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
+            : h('div', { ref: tableRef, className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
                 h('thead', null, h('tr', null,
                 h('th', { key: 'time' }, t('log.time')),
                 h('th', { key: 'chan' }, t('chan.titleSingle')),
@@ -7251,12 +7377,48 @@ window.__ModuleLoader__.load({
                 h('td', { className: 'ofm_num' }, `${fmtPct(row.inputTokens + row.outputTokens, tokenTotal)}`))))))) : null)
     }
 
+    const requestLogColumns = [
+      { label: 'log.time', value: entry => new Date(entry.ts).toLocaleString() },
+      { label: 'chan.titleSingle', value: entry => entry.provider, longText: true },
+      { label: 'log.model', value: entry => entry.model, longText: true },
+      { label: 'log.account', value: entry => entry.accountId || '—', longText: true },
+      { label: 'log.via', value: (entry, t) => entry.channel === 'gateway' ? t('log.viaGateway') : t('log.viaDirect') },
+      { label: 'log.result', value: (entry, t) => entry.error
+        ? h('span', { className: 'ofm_badge unavailable', title: entry.error }, t('log.failed'))
+        : h('span', { className: 'ofm_badge available' }, t('log.ok')) },
+      { label: 'log.duration', value: entry => fmtMs(entry.durationMs), numeric: true },
+      { label: 'log.ttft', value: entry => fmtMs(entry.ttftMs), numeric: true },
+      { label: 'log.speed', value: entry => fmtTps(entry.tps), numeric: true },
+      { label: 'log.input', value: entry => fmtInt(entry.inputTokens), numeric: true },
+      { label: 'log.output', value: entry => fmtInt(entry.outputTokens), numeric: true },
+      { label: 'log.reasoning', value: entry => fmtInt(entry.reasoningTokens), numeric: true },
+      { label: 'log.cache', value: entry => fmtInt(entry.cacheReadTokens), numeric: true },
+      { label: 'log.total', value: entry => h('b', null, fmtInt(entry.inputTokens + entry.outputTokens)), numeric: true },
+    ]
+
+    /** Long identifiers stay in the DOM; the button reveals them on touch. */
+    function RequestLogValue(props) {
+      const { value, t } = props
+      const [open, setOpen] = useState(false)
+      return h('button', {
+        type: 'button',
+        className: 'ofm_logvalue' + (open ? ' is-open' : ''),
+        title: value,
+        'aria-expanded': open ? 'true' : 'false',
+        onClick: () => setOpen(current => !current),
+      }, h('span', { className: 'ofm_logtext' }, value),
+      h('span', { className: 'ofm_loghint', 'aria-hidden': 'true' }, open ? t('logs.collapse') : t('logs.full')))
+    }
+
     /** The log page: the same request ring, at full width and full detail. */
     function LogsPage(props) {
       const { t, ctx } = props
       const ledger = useLedger(props)
       const [pageSize, setPageSize] = useState(20)
       const [auto, setAuto] = useState(false)
+      const { tableRef, refreshRef, retry } = useLedgerRetry(ledger)
+      const stale = ledger.status === 'error' && ledger.lastSuccessAt > 0
+      const loaded = ledger.status === 'ready' || stale
       const reload = ledger.reload
       useEffect(() => {
         if (auto !== true) return undefined
@@ -7276,45 +7438,28 @@ window.__ModuleLoader__.load({
             onClick: () => { setPageSize(size); setPage(1) },
           }, String(size)))),
           h(Switch, { checked: auto, label: t('logs.auto'), onChange: () => setAuto(value => !value) }),
-          h(Button, { onClick: () => void reload() }, t('dash.refresh'))),
+          h('button', { ref: refreshRef, type: 'button', className: 'ofm_btn', onClick: retry }, t('dash.refresh'))),
+        h(LedgerFailure, { t, ledger, onRetry: retry }),
         ledger.status === 'unavailable' ? h('div', { className: 'ofm_callout' }, h('div', null, t('chan.rpc.unavailable'))) : null,
-        ledger.status === 'loading' ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,
-        ledger.status === 'ready' ? h(Section, {
+        ledger.status === 'loading' && ledger.lastSuccessAt === 0 ? h('div', { className: 'ofm_skel', style: { minHeight: 200 } }) : null,
+        loaded ? h(Section, {
           title: t('logs.title'),
           hint: t('logs.count').replace('{shown}', String(rows.length)).replace('{total}', String(entries.length)),
         },
           entries.length === 0 ? h('p', { className: 'ofm_note' }, t('logs.empty'))
-            : h('div', { className: 'ofm_tablewrap' }, h('table', { className: 'ofm_table' },
-              h('thead', null, h('tr', null,
-                h('th', { key: 'time' }, t('log.time')),
-                h('th', { key: 'chan' }, t('chan.titleSingle')),
-                h('th', { key: 'model' }, t('log.model')),
-                h('th', { key: 'account' }, t('log.account')),
-                h('th', { key: 'via' }, t('log.via')),
-                h('th', { key: 'result' }, t('log.result')),
-                h('th', { key: 'duration' }, t('log.duration')),
-                h('th', { key: 'ttft' }, t('log.ttft')),
-                h('th', { key: 'speed' }, t('log.speed')),
-                h('th', { key: 'input' }, t('log.input')),
-                h('th', { key: 'output' }, t('log.output')),
-                h('th', { key: 'reasoning' }, t('log.reasoning')),
-                h('th', { key: 'cache' }, t('log.cache')),
-                h('th', { key: 'total' }, t('log.total')))),
-              h('tbody', null, rows.map((entry, index) => h('tr', { key: index, className: entry.error ? 'ofm_logfailed' : '' },
-                h('td', null, new Date(entry.ts).toLocaleString()),
-                h('td', null, entry.provider),
-                h('td', null, entry.model),
-                h('td', null, entry.accountId || '—'),
-                h('td', null, entry.channel === 'gateway' ? t('log.viaGateway') : t('log.viaDirect')),
-                h('td', null, entry.error ? h('span', { className: 'ofm_badge unavailable', title: entry.error }, t('log.failed')) : h('span', { className: 'ofm_badge available' }, t('log.ok'))),
-                h('td', { className: 'ofm_num' }, fmtMs(entry.durationMs)),
-                h('td', { className: 'ofm_num' }, fmtMs(entry.ttftMs)),
-                h('td', { className: 'ofm_num' }, fmtTps(entry.tps)),
-                h('td', { className: 'ofm_num' }, fmtInt(entry.inputTokens)),
-                h('td', { className: 'ofm_num' }, fmtInt(entry.outputTokens)),
-                h('td', { className: 'ofm_num' }, Number.isFinite(entry.reasoningTokens) ? fmtInt(entry.reasoningTokens) : '—'),
-                h('td', { className: 'ofm_num' }, Number.isFinite(entry.cacheReadTokens) ? fmtInt(entry.cacheReadTokens) : '—'),
-                h('td', { className: 'ofm_num' }, h('b', null, fmtInt(entry.inputTokens + entry.outputTokens)))))))),
+            : h('div', { ref: tableRef, className: 'ofm_tablewrap ofm_logwrap' },
+              h('table', { className: 'ofm_table ofm_logtable', role: 'table' },
+                h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, requestLogColumns.map(column =>
+                  h('th', { key: column.label, role: 'columnheader', scope: 'col' }, t(column.label))))),
+                h('tbody', { role: 'rowgroup' }, rows.map((entry, index) => h('tr', {
+                  key: index, className: entry.error ? 'ofm_logfailed' : '', role: 'row',
+                }, requestLogColumns.map(column => {
+                  const value = column.value(entry, t)
+                  return h('td', {
+                    key: column.label, role: 'cell', className: column.numeric ? 'ofm_num' : undefined,
+                  }, h('span', { className: 'ofm_loglabel', 'aria-hidden': true }, t(column.label)),
+                  column.longText ? h(RequestLogValue, { value: String(value ?? ''), t }) : value)
+                })))))),
           pages > 1 ? h('div', { className: 'ofm_row' },
             h(Button, { kind: 'ghost', disabled: safePage <= 1, onClick: () => setPage(value => Math.max(1, value - 1)) }, '‹'),
             h('span', { className: 'ofm_note' }, t('logs.page').replace('{page}', String(safePage)).replace('{pages}', String(pages))),

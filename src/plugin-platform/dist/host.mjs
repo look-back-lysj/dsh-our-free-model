@@ -8268,11 +8268,13 @@ function createUsageReadModel({ stats, catalog = () => [], clock = Date.now } = 
 }
 
 // src/magpie/errors.mjs
+var workbenchErrorCode = Symbol.for("ofm.magpie.WorkbenchError.code");
 var WorkbenchError = class extends Error {
   constructor(code) {
     super(code);
     this.name = "WorkbenchError";
     this.code = code;
+    Object.defineProperty(this, workbenchErrorCode, { value: code });
   }
 };
 function fail10(code) {
@@ -8282,8 +8284,8 @@ function safe2(error, fallback = "MAGPIE_FAILED") {
   return error instanceof WorkbenchError ? error : new WorkbenchError(fallback);
 }
 function workbenchHttpFailure(error) {
-  if (error instanceof WorkbenchError && /^MAGPIE_[A-Z0-9_]{1,100}$/.test(error.code)) {
-    const code = error.code;
+  const code = error instanceof Error ? Object.getOwnPropertyDescriptor(error, workbenchErrorCode)?.value : void 0;
+  if (typeof code === "string" && /^MAGPIE_[A-Z0-9_]{1,100}$/.test(code)) {
     const status2 = /CANCELLED$/.test(code) ? 499 : /TIMEOUT$/.test(code) ? 504 : /(?:NOT_READY|CLOSED|NOT_AVAILABLE)$/.test(code) ? 503 : /(?:BUSY|CONFLICT|STALE|IN_USE)$/.test(code) ? 409 : 400;
     return { status: status2, error: code };
   }

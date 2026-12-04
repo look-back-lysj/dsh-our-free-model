@@ -191,6 +191,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   const [rollbackVersion, setRollbackVersion] = useState('')
   const mutationBusy = useRef(false)
   const loadSequence = useRef(0)
+  const loadingDirectory = useRef(false)
   const [openConfig, setOpenConfig] = useState('')
   const [drafts, setDrafts] = useState<Record<string, Record<string, unknown>>>({})
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
@@ -207,8 +208,12 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
   }
 
   const load = async (quiet = false) => {
+    if (!quiet && loadingDirectory.current) return false
     const sequence = ++loadSequence.current
-    if (!quiet) setBusy(current => current === '' ? 'load' : current)
+    if (!quiet) {
+      loadingDirectory.current = true
+      setBusy(current => current === '' ? 'load' : current)
+    }
     try {
       const value = await host.request<Marketplace>('/plugins', undefined, 30_000)
       if (sequence !== loadSequence.current) return false
@@ -219,7 +224,10 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
       if (sequence === loadSequence.current) setError(reason instanceof Error ? reason.message : '插件中心加载失败')
       return false
     } finally {
-      if (!quiet) setBusy(current => current === 'load' ? '' : current)
+      if (!quiet) {
+        loadingDirectory.current = false
+        setBusy(current => current === 'load' ? '' : current)
+      }
     }
   }
 
@@ -780,7 +788,7 @@ export function Plugins({ summary, host, active }: { summary: Summary; host: Hos
         </div>}
         {data === undefined ? (error
           ? <PageState heading="h2" layout="inset" kind="error" title="插件中心加载失败" detail={error}
-            actions={<Button variant="outline" onClick={() => {
+            actions={<Button variant="outline" busy={busy === 'load'} disabled={busy !== '' && busy !== 'load'} onClick={() => {
               pageRef.current?.querySelector<HTMLButtonElement>('.ui-page-actions button')?.focus()
               void load()
             }}><RefreshCw aria-hidden="true" />{t('action.retry')}</Button>} />

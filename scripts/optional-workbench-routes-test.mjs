@@ -98,6 +98,14 @@ test('standalone optional expected failures retain fixed public workbench codes'
   const response = await request(endpoint, '/engine/optional/check', { body: {} })
   assert.equal(response.status, 400)
   assert.equal((await response.json()).error, 'MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED')
+
+  const unbrandedError = new Error('MAGPIE_EXPLICIT_DOWNLOAD_REQUIRED')
+  unbrandedError.name = 'WorkbenchError'
+  unbrandedError.code = unbrandedError.message
+  manager.dispatch = async () => { throw unbrandedError }
+  const fallback = await request(endpoint, '/engine/optional/check', { body: {} })
+  assert.equal(fallback.status, 500)
+  assert.equal((await fallback.json()).error, 'MAGPIE_FAILED')
 })
 
 test('new optional HTTP reads and actions require owner admission and never auto-start', async t => {

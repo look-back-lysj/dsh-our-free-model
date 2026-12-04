@@ -97,6 +97,8 @@ async function withSite(options, run) {
         return answer({ result: body.params.version })
       }
       case '/plugins':
+        state.pluginListReads = (state.pluginListReads ?? 0) + 1
+        if (state.pluginListGate) await state.pluginListGate.promise
         return state.pluginListStatus === 503 ? answer({ error: 'PLUGIN_DIRECTORY_UNAVAILABLE' }, 503) : answer(state.pluginCenter ?? { ok: true })
       case '/plugins/registry/refresh':
         if (state.failAfterPluginRefresh) state.pluginListStatus = 503
@@ -104,8 +106,9 @@ async function withSite(options, run) {
       case '/channels/rpc': {
         const { method } = route.request().postDataJSON()
         if (method === 'usage.tokenLedger' || method === 'usage.tokenLedgerHistory') {
+          if (state.ledgerStatus && state.ledgerStatus !== 200) return answer({ error: 'Forbidden' }, state.ledgerStatus)
           if (state.failLedger) return answer({ ok: false, error: { code: 'LEDGER_TEMPORARILY_UNAVAILABLE' } })
-          return answer({ ok: true, value: { snapshot: { entries: [], channels: [] }, history: [] } })
+          return answer({ ok: true, value: { snapshot: { entries: state.ledgerEntries ?? [], channels: [] }, history: [] } })
         }
         return answer({ ok: true, value: { statuses: {} } })
       }
@@ -179,8 +182,7 @@ test('P1.1 与 P1.5 新 URL 区分快速 404 和成功取文件后的握手超�
     await refresh(page)
     assert.deepEqual((await reads).map(response => response.status()), [200, 200])
     const waiting = section.locator('.plugin-page-pending')
-    await waiting.getByText('等待插件初始化', { exact: true }).waitFor()
-    assert.equal(await waiting.locator('[aria-current=step]').textContent(), '等待插件初始化')
+    await waiting.locator('[aria-current=step]').filter({ hasText: /^等待插件初始化$/ }).waitFor()
     assert.equal(await section.locator('iframe').evaluate(node => node.hidden), true, '未握手的页面保持隐藏')
     await refreshControl.focus()
     await page.keyboard.press('Tab')
@@ -685,6 +687,33 @@ test('plugin refresh publishes success only when the refreshed list can be read'
   })
 })
 
+test('plugin center retry blocks duplicate list reads while busy', async () => {
+  const held = Promise.withResolvers()
+  const pluginCenter = { installed: [], registry: null, pages: [], audit: [], updates: [],
+    settings: { developerPlugins: false, autoUpdateExtensions: false } }
+  try {
+    await withSite({ pluginCenter, pluginListStatus: 503 }, async (page, state) => {
+      await goto(page, 'plugins')
+      const center = page.getByTestId('plugins-page')
+      const retry = center.getByRole('button', { name: '重试', exact: true })
+      await retry.waitFor()
+      assert.equal(state.pluginListReads, 1)
+      state.pluginListGate = held
+      const request = page.waitForRequest(req => new URL(req.url()).pathname === '/api/management/plugins')
+      await retry.evaluate(button => { button.click(); button.click() })
+      await request
+      try {
+        await retry.and(center.locator('[aria-disabled="true"]')).waitFor({ timeout: 2200 })
+      } finally {
+        state.pluginListStatus = 200
+        held.resolve()
+      }
+      await heading(page, '还没有安装插件').waitFor()
+      assert.equal(state.pluginListReads, 2)
+    })
+  } finally { held.resolve() }
+})
+
 test('desktop channel ledger and logs show RPC errors and can be retried separately', async () => {
   await withSite({ failLedger: true }, async (page, state) => {
     await goto(page, 'channels')
@@ -699,6 +728,86 @@ test('desktop channel ledger and logs show RPC errors and can be retried separat
       await panel.getByRole('button', { name: '刷新', exact: true }).evaluate(control => control.click())
       await failure.waitFor({ state: 'detached' })
     }
+  })
+})
+
+test('ledger failures keep the last reading and explain permission denial', async () => {
+  const entry = { ts: 1770000000000, provider: '渠道甲', model: '模型乙', accountId: '账号丙',
+    channel: 'gateway', durationMs: 900, ttftMs: 200, tps: 24, inputTokens: 20, outputTokens: 30 }
+  await withSite({ width: 1280, ledgerEntries: [entry] }, async (page, state) => {
+    await goto(page, 'channels')
+    await page.getByRole('tab', { name: '请求日志', exact: true }).evaluate(control => control.click())
+    const panel = page.getByRole('tabpanel', { name: '请求日志', exact: true })
+    const table = panel.getByRole('table')
+    await table.getByRole('cell', { name: '渠道甲', exact: true }).waitFor()
+    const rowsBefore = await table.locator('tbody tr').count()
+    state.failLedger = true
+    await panel.getByRole('button', { name: '刷新', exact: true }).evaluate(control => control.click())
+    const alert = panel.getByRole('alert')
+    await alert.filter({ hasText: 'LEDGER_TEMPORARILY_UNAVAILABLE' }).waitFor()
+    assert.match(await alert.innerText(), /上次读数/)
+    assert.equal(await table.locator('tbody tr').count(), rowsBefore)
+    state.failLedger = false
+    state.ledgerStatus = 403
+    const retry = panel.getByRole('button', { name: '重试读取', exact: true })
+    await retry.waitFor()
+    await retry.evaluate(control => control.click())
+    await alert.filter({ hasText: '没有读取这项数据的权限' }).waitFor()
+    assert.equal(await table.locator('tbody tr').count(), rowsBefore)
+    state.ledgerStatus = 200
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === '重试读取')
+      return button !== undefined && !button.disabled
+    })
+    await retry.evaluate(control => control.focus())
+    await retry.evaluate(control => control.click())
+    await alert.waitFor({ state: 'detached' })
+    assert.equal(await table.locator('tbody tr').count(), rowsBefore)
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === '刷新')
+  })
+})
+
+test('desktop request logs reveal long values on touch and keep the table contained', async () => {
+  const provider = '渠道' + 'x'.repeat(180)
+  const model = 'model-' + 'y'.repeat(180)
+  const accountId = 'account-' + 'z'.repeat(180)
+  const entry = { ts: 1770000000000, provider, model, accountId, channel: 'gateway',
+    durationMs: 900, ttftMs: 200, tps: 24, inputTokens: 20, outputTokens: 30 }
+  await withSite({ width: 1280, ledgerEntries: [entry] }, async page => {
+    await goto(page, 'channels')
+    await page.getByRole('tab', { name: '请求日志', exact: true }).evaluate(control => control.click())
+    const panel = page.getByRole('tabpanel', { name: '请求日志', exact: true })
+    const table = panel.getByRole('table')
+    await panel.getByRole('button', { name: provider, exact: true }).waitFor()
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      const bounds = await table.evaluate(node => ({
+        content: node.parentElement.scrollWidth, available: node.parentElement.clientWidth,
+        pageContent: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth,
+      }))
+      assert.ok(bounds.available > 0 && bounds.content <= bounds.available + 1,
+        `request log width at ${width}px: ${bounds.content}/${bounds.available}`)
+      assert.ok(bounds.pageContent <= bounds.viewport + 1, `page overflow at ${width}px`)
+      assert.equal(await table.getByRole('columnheader').count(), 14)
+      for (const value of [provider, model, accountId]) {
+        const cellValue = panel.getByRole('button', { name: value, exact: true })
+        assert.equal(await cellValue.getAttribute('title'), value)
+        assert.equal(await cellValue.getAttribute('aria-expanded'), 'false')
+      }
+      console.log(`request log width at ${width}px: ${bounds.content}/${bounds.available}`)
+    }
+    const longText = panel.getByRole('button', { name: provider, exact: true })
+    const text = longText.locator('.ofm_logtext')
+    assert.equal(await text.evaluate(node => getComputedStyle(node).webkitLineClamp), '2')
+    assert.ok(await longText.locator('.ofm_loghint').isVisible(), 'touch needs a visible full-text affordance')
+    await longText.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await longText.getAttribute('aria-expanded'), 'true')
+    assert.equal(await text.evaluate(node => getComputedStyle(node).webkitLineClamp), 'none')
+    assert.ok(await text.evaluate(node => node.scrollHeight <= node.clientHeight + 1))
+    await page.keyboard.press('Enter')
+    assert.equal(await longText.getAttribute('aria-expanded'), 'false')
   })
 })
 

@@ -107,6 +107,7 @@ async function setup(variant, options = {}) {
         return json({ ok: true, version: '2.5.7', reloaded: true })
       }
       if (part === '/meta') return json({ version: '2.5.6', distribution: state.status.managed ? 'managed' : 'self' })
+      if (part === '/disclaimer') return json({ acknowledged: true })
       if (part === '/announcements' || part === '/announcement') return json({ items: [], unread: 0 })
       // Denied storage makes Shell start on its default page, whose read-only panels also mount.
       if (part === '/forward/lan/addresses') return json({ addresses: [] })
@@ -177,10 +178,46 @@ try {
       await page.waitForFunction(label => [...document.querySelectorAll('button')].find(el => el.textContent === label)?.disabled === false, n.apply)
       state.actionGate = defer()
       await page.getByRole('button', { name: n.apply, exact: true }).click()
-      await page.getByRole('progressbar').waitFor()
-      verify('self upgrade shows live progress during application', await page.getByRole('progressbar').isVisible())
-      verify('loading progress keeps its essential animation', await page.locator('.ofm_prog i').evaluate(el => getComputedStyle(el).animationName === 'ofm-prog-slide'))
+      const progress = page.getByRole('progressbar', { name: locale === 'en' ? 'Upgrading…' : '升级中…', exact: true })
+      await progress.waitFor()
+      verify('self upgrade shows localized indeterminate progress', await progress.isVisible() && await progress.getAttribute('aria-valuenow') === null)
+      const indicator = progress.locator('i')
+      await progress.hover()
+      const motion = await indicator.evaluate(async el => {
+        const start = getComputedStyle(el).transform
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const style = getComputedStyle(el)
+        return {
+          effects: el.closest('.ofm_shell').dataset.ofmEffects,
+          animation: style.animationName, start, end: style.transform,
+          shine: getComputedStyle(el, '::after').animationName,
+          hostAnimation: getComputedStyle(document.getElementById('other-plugin')).animationName,
+        }
+      })
+      verify('progress moves with visual effects off', motion.effects === 'off' && motion.animation === 'ofm-prog-slide' && motion.start !== motion.end, motion)
+      verify('progress shine stays off and the host animation is untouched', motion.shine === 'none' && motion.hostAnimation === 'other-move', motion)
       await capture(page, 'plugin-upgrade-' + locale + '-self-applying')
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await page.locator('.ofm_shell[data-ofm-active="false"]').waitFor()
+      const pause = await indicator.evaluate(el => getComputedStyle(el).animationPlayState)
+      await page.evaluate(() => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await page.locator('.ofm_shell[data-ofm-active="true"]').waitFor()
+      verify('progress pauses in the background and resumes in the foreground', pause === 'paused' && await indicator.evaluate(el => getComputedStyle(el).animationPlayState === 'running'))
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const status = page.getByRole('status').filter({ hasText: locale === 'en' ? 'Downloading the new version…' : '正在下载新版本…' })
+      const still = await indicator.evaluate(el => {
+        const style = getComputedStyle(el)
+        const bar = el.getBoundingClientRect()
+        const track = el.parentElement.getBoundingClientRect()
+        return style.animationName === 'none' && style.transform === 'none' && Math.abs(bar.left + bar.right - track.left - track.right) < 1
+      })
+      verify('reduced motion keeps a static indeterminate marker and localized status', still && await status.isVisible() && await progress.getAttribute('aria-valuenow') === null)
       state.status.managed = true; await ownerEvent(page)
       await page.getByText(managedText(locale), { exact: true }).waitFor()
       verify('managed transition removes stale progress', await page.getByRole('progressbar').count() === 0 && await allOwnerDisabled(page, locale))

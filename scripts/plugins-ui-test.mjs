@@ -23,12 +23,14 @@ const check = (name, run) => {
 }
 
 const app = read('packages/standalone/frontend/app.tsx')
-const shell = read('packages/standalone/frontend/components/shell.tsx')
+const navigation = read('packages/standalone/frontend/navigation.ts')
 const plugins = read('packages/standalone/frontend/plugins.tsx')
 const pluginPage = read('packages/standalone/frontend/plugin-page.tsx')
 const management = read('packages/standalone/management.mjs')
 const types = read('packages/standalone/frontend/types.ts')
 const css = read('packages/standalone/web/app.css')
+const i18n = read('packages/standalone/frontend/i18n.mjs')
+const ui = read('packages/standalone/frontend/components/ui.tsx')
 const marketStats = read('packages/market-service/index.mjs')
 const managementTest = read('scripts/standalone-management-test.mjs')
 const web = JSON.parse(read('packages/standalone/web/assets.json'))
@@ -36,16 +38,18 @@ const web = JSON.parse(read('packages/standalone/web/assets.json'))
 check('the console imports the plugin center and the page host', () => {
   assert.match(app, /from '\.\/plugins'/)
   assert.match(app, /from '\.\/plugin-page'/)
-  assert.match(app, /<Plugins summary=\{snapshot\.summary\} host=\{host\} active \/>/)
-  assert.match(app, /<PluginPage page=\{pluginPage\} onNotice=\{setNotice\} \/>/)
+  assert.match(app, /<Plugins summary=\{summary\} host=\{host\} active \/>/)
+  assert.match(app, /<PluginPage key=\{page\} page=\{pluginPage\} onNotice=\{message => setNotice\(\{ message \}\)\} onBack=\{backToPlugins\} \/>/)
   assert.match(app, /import '\.\/plugins\.css'/)
   assert.match(app, /import '\.\/plugin-page\.css'/)
 })
 
 check('the sidebar appends plugin pages to the derived whitelist', () => {
-  assert.match(shell, /label: t\('nav\.pluginsGroup'\)/)
-  assert.match(shell, /pluginPages\.map\(entry => \(\{ id: entry\.id, name: entry\.title, icon: pageIcon\(entry\.icon\) \}\)\)/)
-  assert.match(shell, /export function pageIdsFor/)
+  assert.match(app, /navigationFor\(pluginPages\)/)
+  assert.match(app, /pageIdsFor\(navigation\)/)
+  assert.match(navigation, /\.map\(page => \(\{ id: page\.id, name: page\.title\.trim\(\) \|\| t\('nav\.pluginPage'\), icon: pageIcons\[page\.icon\] \?\? Puzzle \}\)\)/)
+  assert.match(navigation, /space\.id === 'extensions' \? plugins : \[\]/)
+  assert.match(navigation, /return navigation\.flatMap\(space => space\.items\.map\(item => item\.id\)\)/)
 })
 
 check('the plugin center covers market, installed, built-in and developer flows', () => {
@@ -59,7 +63,8 @@ check('the plugin center covers market, installed, built-in and developer flows'
   assert.match(plugins, /'\/plugins\/self-test'/)
   assert.match(plugins, /'\/plugins\/registry\/refresh'/)
   assert.match(plugins, /开发者模式/)
-  assert.match(plugins, /确认安装/)
+  assert.match(plugins, /t\(installTarget\.installed \? 'px\.updateConfirm' : 'px\.installConfirm'\)/)
+  assert.match(i18n, /"px\.installConfirm": "确认安装"/)
   assert.match(plugins, /permissionList\(installDisclosure\)/)
 })
 
@@ -80,9 +85,10 @@ check('market freshness and initial load errors are visible and recoverable', ()
   assert.match(plugins, /freshnessLabel\(registryMeta\.fetchedAt\)/)
   assert.match(plugins, /索引来源未知 · 更新时间未知/)
   assert.match(plugins, /aria-busy=\{data === undefined && busy === 'load'\}/)
-  assert.match(plugins, /className="plugin-load-error" role="alert"/)
-  assert.match(plugins, /onClick=\{\(\) => void load\(\)\} disabled=\{busy !== ''\}>/)
-  assert.match(css, /\.plugin-load-error/)
+  assert.match(plugins, /<PageState heading="h2" layout="inset" kind="error" title="插件中心加载失败" detail=\{error\}/)
+  assert.match(ui, /const urgent = kind === 'error'[^\n]*\n\s*const role = [^\n]*urgent \? 'alert'/)
+  assert.match(plugins, /actions=\{<Button variant="outline" busy=\{busy === 'load'\} disabled=\{busy !== '' && busy !== 'load'\} onClick=\{\(\) => \{[\s\S]*?void load\(\)\s*\}\}><RefreshCw aria-hidden="true" \/>\{t\('action\.retry'\)\}<\/Button>/)
+  assert.match(css, /\.ui-state-copy/)
 })
 
 check('market counters expose freshness, honest unknowns, sorting, and actor-scoped like controls', () => {
@@ -130,9 +136,11 @@ check('a page runs with allow-scripts only', () => {
 })
 
 check('the parent validates the iframe sender and answers only the bridge', () => {
-  assert.match(pluginPage, /if \(event\.source !== target\.contentWindow\) return/)
+  assert.match(pluginPage, /const target = frame\.current\?\.contentWindow/)
+  assert.match(pluginPage, /if \(lifetime\.signal\.aborted \|\| event\.source !== target\) return/)
   assert.match(pluginPage, /data\.__ofm !== 1/)
-  assert.match(pluginPage, /'\/api\/management\/plugins\/page-rpc'/)
+  assert.match(pluginPage, /from '\.\/management'/)
+  assert.match(pluginPage, /await management<[^>]+>\('\/plugins\/page-rpc'/)
   assert.match(pluginPage, /type: 'rpc-reply'/)
   assert.match(pluginPage, /data\.type === 'ready'/)
   assert.match(pluginPage, /MutationObserver/)
