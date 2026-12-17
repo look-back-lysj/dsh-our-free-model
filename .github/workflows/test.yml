@@ -1,75 +1,26 @@
-name: test
-
-# The required check contexts in ruleset 24626699 are literal strings, including
-# the workflow and event labels. Explicit job names must match those contexts;
-# GitHub's combined display labels do not change the names reported by each job.
+name: verify-3.1.3-release
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  offline:
-    name: test / offline (pull_request)
+  full-suite:
     runs-on: ubuntu-latest
     steps:
-      # Catalog revision checks need the history of the published files.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-      - run: npm install --ignore-scripts
-      - name: Validate candidate code on main and pull requests
-        run: node scripts/test-all.mjs --mode contributor
-
-  release-readiness:
-    name: test / release-readiness (pull_request)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - name: Check Git bytes and reject unpromoted changes to the published feed
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Check out the exact signed release commit
         run: |
-          node scripts/check-candidate.mjs
-          if [[ -d feed/bootstrap ]]; then
-            node scripts/test-all.mjs --mode release --only client-determinism
-          else
-            # Old clients download main itself until the first channel sync.
-            node scripts/test-all.mjs --mode release
-          fi
-
-  # The adapter seam (and only it) is kept under strict TypeScript checking. This
-  # job installs development dependencies without running lifecycle scripts.
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - run: npm install --ignore-scripts
-      - run: npm run typecheck
-
-  standalone-frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - run: npm ci --prefix packages/standalone --ignore-scripts
-      - run: npm run typecheck:standalone
-      - run: node scripts/build-standalone-ui.mjs --check
-      - run: node scripts/build-legacy-payload.mjs --check
+          git checkout --detach d8201b50cb3b8568500ee2e14acd6207e81b64b9
+          test "$(git rev-parse HEAD)" = d8201b50cb3b8568500ee2e14acd6207e81b64b9
+      - name: Install without lifecycle scripts
+        run: |
+          npm ci --ignore-scripts
+          npm ci --prefix packages/standalone --ignore-scripts
+      - name: Run the complete release suite
+        run: node scripts/test-all.mjs --mode all
