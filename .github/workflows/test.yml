@@ -16,6 +16,8 @@ jobs:
           node-version: 22
       - name: Check out the exact signed release commit
         run: |
+          git fetch --no-tags https://github.com/Ebony-Vinyl/dsh-our-free-model.git refs/tags/v2.5.9
+          git cat-file -e 313eaa45c3abc769cd4169326b9b4e7161d141a9:src/updater.js
           git checkout --detach d8201b50cb3b8568500ee2e14acd6207e81b64b9
           test "$(git rev-parse HEAD)" = d8201b50cb3b8568500ee2e14acd6207e81b64b9
       - name: Install without lifecycle scripts
