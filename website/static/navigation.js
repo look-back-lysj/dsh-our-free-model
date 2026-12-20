@@ -67,8 +67,7 @@ const Deck=(()=>{
   }
   if(n.kind==='qr'&&!qr.open)qr.showModal()
   if(n.kind==='ride'){
-   const from=n.parent
-   let label=from.kind==='sheet'?pages[from.key][0]:returnSpot<(document.querySelector('#cover')?.offsetHeight||0)*.6?'站台':'阅读'
+   const label=returnSpot<(document.querySelector('#cover')?.offsetHeight||0)*.6?'首页':'手册'
    $('#leave').textContent='← 返回'+label
    if(before?.kind==='sheet')Score.refresh()
   }
@@ -91,15 +90,33 @@ const Deck=(()=>{
   backTo(n)
  }
  function panel(key){
+  if(pending)return
   if(active('sheet')){
+   // The two views are tabs in one destination picker, not a chain of dialogs.
+   const views=['map','line']
+   if(views.includes(key)&&views.includes(head.key)){
+    if(head.key===key)return
+    head.key=key;head.top=0;head.index=-1
+    render(head)
+    $('#inside .dest-tab[aria-current]')?.focus({preventScroll:true})
+    return
+   }
    for(let n=head;n&&n.kind==='sheet';n=n.parent)if(n.key===key){backTo(n);return}
   }
   push('sheet',key)
  }
  function ride(key){
   const cab=parent(head,'ride')
-  if(cab)backTo(cab,()=>mood(key))
-  else push('ride',key)
+  if(cab){
+   const from=Pass.idx(cab.key),to=Pass.idx(key)
+   backTo(cab,()=>{
+    if(from>=0&&to>=0&&to<from)mood(key,-1)
+    else mood(key)
+   })
+  }else if(active('sheet')){
+   // The picker has served its purpose. Exit a trip to the reader or the platform.
+   backTo(parent(head,'base'),()=>push('ride',key))
+  }else push('ride',key)
  }
  function station(key){
   if(!active('ride')||head.key===key)return

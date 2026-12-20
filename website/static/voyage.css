@@ -6,21 +6,6 @@
 #journey .railhead button{min-height:40px;padding-inline:6px}
 #journey #leave{margin-left:-6px}
 #journey .railhead button:hover,#journey #action:hover,#sheet .sheet-top button:hover{color:#ffd583;background:#ffd58315}
-#journey .titlebar{display:grid;gap:14px;grid-template-columns:minmax(142px,1fr) minmax(290px,490px) minmax(141px,1fr)}
-#journey .badge{justify-self:end}
-#stationId{font-weight:600}
-#place{font-size:clamp(23px,2.1vw,31px)}
-#itinerary{display:flex;position:relative;align-items:center;isolation:isolate;justify-content:space-between;min-width:0;width:100%}
-#itinerary:before{position:absolute;top:47%;height:6px;content:'';left:3%;right:3%;z-index:-1;border-block:1px solid #bb9071;background:repeating-linear-gradient(90deg,#795d6d 0px 4px,transparent 4px 8px)}
-#itinerary .station-tab{display:grid;place-items:center;position:relative;height:49px;min-width:0;flex:1;isolation:isolate;color:#dedffc}
-.station-tab .ord{font:700 13px/1 Consolas,monospace;display:grid;place-items:center;width:30px;height:30px;box-shadow:0 0 0 2px #82768b,inset 0 -3px #141f36;background:#2e3955}
-.station-tab .postmark{display:none}
-.station-tab[data-sealed] .postmark{width:42px;height:42px;display:block;image-rendering:pixelated;background:#18223b;border-radius:50%}
-.station-tab[data-sealed] .ord{display:none}
-.station-tab[data-next] .ord{background:#ffe097;color:#392641;box-shadow:0 0 0 2px #6f464b,0 0 0 4px #ffc573,inset 0 -4px #da8b51}
-.station-tab[data-now] .ord,.station-tab:hover .ord{color:#1b2f4c;background:#c7f0eb;box-shadow:0 0 0 2px #6597aa,0 0 0 4px #a9ffff,inset 0 -3px #87cdb5}
-.station-tab[data-now]:after{content:'';position:absolute;bottom:-3px;left:50%;translate:-50%;width:10px;height:6px;clip-path:polygon(50% 0,100% 100%,0 100%);background:#fff2bd}
-#itinerary .station-tab:hover>*{transform:translateY(-2px)}
 #itinerary .station-tab.press .postmark{animation:imprint .57s cubic-bezier(.12,.82,.4,1.25)}
 #itinerary .station-tab.press:before{position:absolute;content:'';inset:4px;animation:pressLight .58s ease-out both;pointer-events:none;border-radius:50%}
 @keyframes imprint{0%{transform:scale(2.35) rotate(-28deg);opacity:0}36%{transform:scale(.76) rotate(9deg);opacity:1}68%{transform:scale(1.1) rotate(-4deg)}100%{transform:scale(1)}}
@@ -45,7 +30,6 @@
 #journey .sill #trip{min-width:45px;min-height:32px}
 #stage .wind button{min-height:34px}
 #stage #hint{min-height:30px}
-#stage .sill .wind #west,#stage .sill .wind #east{min-width:33px}
 #stage #browse:hover{color:#fff8c6}
 #stage .wind button:focus-visible{outline-offset:-1px}
 #journey #score{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:18px;padding:0;margin-top:23px}
@@ -61,8 +45,6 @@
 #keys button{font:bold 15px Consolas,monospace;height:43px;color:#e5efff;background:#293752;border:1px solid #535f76;box-shadow:inset 0 -4px var(--tone),0 2px #0d1425}
 #keys button:is(.guide-note,.sounding,:active){color:#252b41;background:var(--tone);box-shadow:inset 0 -4px #2c1a3233,0 0 9px -3px var(--tone)}
 #keys button.sounding{translate:0 3px;border-color:white}
-#journey.concert .cabin{width:min(92vw,1250px,max(693px,calc((100dvh - 403px)*2.32)))}
-#journey.concert .task{margin-top:9px}
 #journey.concert #score{border-bottom:1px solid #5a607b;padding-bottom:10px}
 #backSheet{min-width:39px;min-height:39px;font-size:22px}
 #closeSheet{min-width:40px;min-height:40px}
@@ -71,13 +53,9 @@
 #sheet .stop-card{position:relative;background:#25304d;color:#fff5cd;box-shadow:0 0 0 2px #81514d;line-height:1.4}
 .stop-card span{display:block;padding:7px;text-align:left;font-size:14px;font-weight:bold}
 .stop-card canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#1f2f4a}
-#inside .stop-card small{color:#eac898;margin-right:.42em}
-.stop-card em{position:absolute;top:7px;right:7px;padding:2px 6px;font-size:12px;color:#372336;font-weight:700;background:#ffda8c;font-style:normal}
-.stop-card .got{background:#a0ede1}
 #sheet .stop-card[aria-current],#sheet .stop-card:hover{background:#136466;box-shadow:0 0 0 3px #22525e,0 0 0 6px #e2a151}
 .stop-card[aria-current] span:after{content:' · 当前';color:#a7f9f1;font-size:12px}
 #sheet .album-cover{padding:13px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between;background:linear-gradient(120deg,#202b4d,#3f3554);color:#ffecbe;box-shadow:0 0 0 2px #ae7852,inset 0 0 0 2px #e9b66f;margin-bottom:18px;line-height:1.5}
-#inside .album-cover small{display:block;color:#a3dedb;font:12px/1.55 Consolas,monospace;letter-spacing:.12em}
 .album-cover strong{font-size:16px}.album-cover>div{flex:1}
 .album-cover .chip{white-space:nowrap;flex-shrink:0}
 .album-cover .postmark{width:52px;rotate:-12deg}
@@ -85,45 +63,18 @@
 .stamp .postmark{width:51px;height:51px;display:block;opacity:.35;filter:grayscale(.8);image-rendering:pixelated}
 #sheet .stamp.received{color:var(--ink);border:1px solid #c6a27c;box-shadow:inset 0 0 0 3px #f4deaa;background:#fff6d9}
 .stamp.received .postmark{opacity:1;filter:none;rotate:var(--tilt)}
-#sheet .stamp:hover,#sheet .stamp:focus-visible{background:#ffe3a1}
 #sheet .stamp.received:before,#sheet .stamp.received:after{display:none}
-@media(min-width:941px) and (max-height:795px){
- #journey .titlebar{margin:1px 0 12px}
- #journey .task{margin:14px 0 6px}
- #journey .railhead{margin-bottom:2px}
- #journey.concert #score{margin-top:14px}
- #journey.concert .cabin{width:min(90vw,max(660px,calc((100dvh - 350px)*2.31)))}
-}
 @media(max-width:940px){
- #journey .titlebar{gap:11px;grid-template-columns:minmax(116px,1fr) minmax(270px,410px) minmax(130px,1fr)}
- #place{font-size:23px}
- #journey .badge{gap:4px;font-size:13px}
  #journey #score{grid-template-columns:1fr;gap:6px}
- #journey.concert .cabin{width:min(91vw,max(531px,calc((100dvh - 414px)*2.32)))}
 }
 @media(max-width:760px){
- #journey .titlebar{grid-template-columns:1fr auto;row-gap:3px;margin-bottom:17px}
- #itinerary{grid-column:1/-1;grid-row:2}
- #journey .railhead{margin-bottom:9px}
- #journey .titlebar .badge{grid-area:1/2;justify-self:end}
- #journey.concert .cabin{width:92vw}
- #journey .task{margin:19px 0 13px}
- #journey .cabin{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(14px,env(safe-area-inset-bottom))}
- #journey .railhead #leave{font-size:13px;max-width:45vw}
  .all-stops{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
- #journey .mid{display:none}
- .station-tab .ord{width:26px;height:26px;font-size:12px}
- .station-tab[data-sealed] .postmark{width:35px;height:35px}
- #itinerary .station-tab{height:44px}
- #journey .path button{min-height:53px}
  #phrase span{width:22px;height:26px}
- #journey .sill #trip{min-width:33px}
 }
 @media(max-width:650px){
  #sheet .stamp .postmark{width:38px;height:38px}
  #sheet .album-cover{padding:11px 10px;gap:7px}
  #sheet .album-cover strong{font-size:14px}
- #sheet .album-cover small{font-size:10px;letter-spacing:.05em}
  .album-cover .chip{font-size:13px;padding:5px 9px}
  .album-cover .postmark{width:37px}
  #sheet .stamp{padding:8px 5px;column-gap:5px}
@@ -134,12 +85,9 @@
  #sheet .stamp strong{font-size:13px}
  #sheet .stamp small{font-size:12px}
  #sheet .stop-card span{font-size:13px;padding:6px}
- .stop-card em{font-size:11px}
 }
 @media(max-width:510px){
  .scoreTop{gap:6px}#replay{font-size:13px;padding:2px}
- #journey .sill #browse{font-size:11px;letter-spacing:-.02em}
- #stage .sill .wind #west,#stage .sill .wind #east{min-width:29px}
  #journey #action{min-width:65px;font-size:13px;padding-inline:8px}
  #journey #mission{font-size:13px}
  #stage .pockets button{min-width:30px;height:29px}
@@ -151,50 +99,17 @@
  #stage .sill{height:42px}
 }
 @media(max-width:385px){
- #stage .sill .wind #west,#stage .sill .wind #east{min-width:23px}
  #stage .pockets button{min-width:25px;width:25px}
  #sheet .stamp .postmark{width:33px;height:33px}
  #sheet .stamp{grid-template-columns:33px auto}
  #sheet .stamp strong{font-size:12px}
- #inside .stop-card small{font-size:10px;margin-right:0}
  #sheet .stop-card span{font-size:12px;padding:6px 4px}
  .stop-card[aria-current] span:after{font-size:10px}
- #journey #place{font-size:21px}
  #journey .tools{gap:3px}
  #journey .railhead button{padding-inline:4px}
  #songTitle{font-size:12px}
  #phrase span{font-size:13px;width:19px;height:25px}
- .station-tab[data-sealed] .postmark{width:31px;height:31px}
- #journey .titlebar{margin:0 0 13px}
- #journey .railhead{margin:0}
  #score .scoreTop{gap:4px}
- #journey .cabin{padding-block:8px}
- #journey.concert #score{margin-top:12px;gap:3px}
- #journey.concert .task{margin-block:7px}
-}
-@media(max-height:550px) and (orientation:landscape) and (min-width:560px){
- #journey .cabin,#journey.concert .cabin{display:grid;width:min(93vw,calc((100dvh - 100px)*3.7));column-gap:2.5vw;padding:4px 0 10px}
- #journey .titlebar{display:flex;align-self:end;align-items:stretch;margin:0;gap:3px}
- #journey .titlebar>div:first-child{display:flex;align-items:center;justify-content:space-between;flex-direction:row-reverse}
- #journey .badge{display:none}
- #place{font-size:18px}
- #stationId{font-size:10px;letter-spacing:0}
- #itinerary .station-tab{height:30px}
- .station-tab .ord{width:17px;height:20px;font-size:10px}
- .station-tab[data-next] .ord{box-shadow:0 0 0 1px #6f464b,0 0 0 2px #ffc573}
- .station-tab[data-sealed] .postmark{width:22px;height:22px}
- #journey .task{margin:5px 0;line-height:1.43}
- #journey #action{margin-top:5px;min-height:31px;font-size:12px}
- #journey #mission{font-size:12px}
- #journey .railhead{margin:0 0 7px}
- #journey .path button{min-height:37px}
- #journey.concert #coach{grid-row:2/6}
- #journey.concert #score{grid-column:2;margin:0;padding:0;gap:4px}
- #journey.concert .task{margin:2px 0}
- #journey.concert .task #action,#journey.concert #songTitle,#journey.concert #itinerary{display:none}
- #journey.concert #keys button{height:30px;font-size:12px}
- #phrase span{width:18px;height:23px}
- #journey.concert #replay{min-height:28px;font-size:12px;padding:0}
 }
 @media(prefers-reduced-motion:reduce){
  #stage .hot.touched:before{opacity:.75}
@@ -203,7 +118,6 @@
 .hall-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:4px 10px;margin-left:8px;border:1px solid #eec584;color:#ffe8b2;background:#1a295bc2;font-weight:700}
 .hall-button svg{width:16px}
 .hall-button:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffda8f;color:#152645}
-#journey .railhead .mid{display:flex;gap:5px;align-items:center;justify-content:center;padding-inline:10px}
 #sheet[data-type=hall]{width:min(94vw,1060px,calc((100dvh - 240px)*2.28));min-width:min(92vw,660px);background:#14213a;color:#fff0cb;overflow-x:hidden}
 #sheet[data-type=hall] #inside{padding:0 0 19px}
 #sheet[data-type=hall] .sheet-top{background:#192642;color:#ffe7b5;border-color:#a96541}
@@ -225,20 +139,18 @@
 .foyer button:active span,.chart button:active span{transform:translateY(1px);color:#1c2945;background:#9ae7dc}
 .at-station{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 2.7%;border-top:1px solid #906445;font-size:14px;font-weight:600;color:#fbdc9e}
 .at-station span+span{color:#abe4d8}
-.shortcuts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0 2.5%}
+.shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 2.5%}
 #sheet .shortcuts>*{padding:11px 3px;display:flex;align-items:center;gap:6px;justify-content:center;background:#233558;color:#fff0c9;font-size:14px;font-weight:650;box-shadow:inset 0 0 0 1px #68758a,inset 0 -4px #1c263f;line-height:1.5}
 #sheet .shortcuts>*:hover,#sheet .shortcuts>*:focus-visible{background:#3b4972;color:#fff}
 #sheet .shortcuts img{width:25px;image-rendering:pixelated}
-#sheet .map-legend{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;font-size:14px;line-height:1.45;gap:12px;color:#69503d}
+#sheet .map-legend{display:flex;justify-content:space-between;align-items:center;margin-top:16px;font-size:14px;line-height:1.45;gap:12px;color:#69503d}
 .map-legend strong{color:#253356;font-size:16px}
 #sheet .chart .destination{grid-column:var(--col);grid-row:var(--row);padding-bottom:clamp(8px,1.1vw,16px)}
 .chart .destination span{padding:3px 10px 3px 5px;gap:8px;font-size:14px}
 .chart .destination b{display:inline-grid;place-items:center;font:bold 12px Consolas,monospace;min-width:24px;height:22px;color:#2c2d48;background:#ffe1aa}
 .chart .destination[data-got] b{background:#97e7c2}
-.chart .destination.upcoming span{background:#ffda93;color:#27213a}
 .chart .destination.now span{background:#9ce7da;color:#0a3645}
 .chart .destination.now span:after{position:absolute;top:-14px;left:calc(50% - 7px);width:14px;height:10px;background:#b4ffef;content:'';clip-path:polygon(0 100%,50% 0,100% 100%)}
-#sheet .stop-card small{display:inline-block}
 @media(max-width:1070px){
  nav{gap:12px}.links{gap:20px;margin-right:0}
  .hall-button{margin-left:5px;font-size:14px}
@@ -252,7 +164,7 @@
 }
 @media(max-width:800px){
  #navToggle{margin-left:4px}
- .shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));margin:0 3.8%;gap:7px}
+ .shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 3.8%;gap:7px}
  #sheet .shortcuts>*{font-size:14px;padding:12px 3px}
  .at-station{padding:12px 4%;font-size:13px}
  .chart .destination span{padding:3px 7px;gap:4px;font-size:13px}
@@ -265,24 +177,17 @@
  #sheet .shortcuts img{width:27px}
  #sheet .chart .destination{padding-bottom:5px}
  .chart .destination span{padding:3px 5px;gap:3px}
- .chart .destination b{display:none}
  .chart .destination[data-got] span{background:#a5e8d1;color:#183549}
- .chart .destination[data-got] b{display:inline;background:none;min-width:0;height:auto;font-size:10px}
  .chart .destination.now span:after{top:-9px;width:10px;height:7px;left:calc(50% - 5px)}
  .map-legend strong{font-size:14px}
  #sheet .map-legend{font-size:13px}
- #journey .railhead .mid{font-size:13px;padding-inline:4px}
 }
 @media(max-width:390px){
  #stage .sill{padding-inline:4px}
  .hall-button{padding:3px 7px;font-size:13px}
- #journey .railhead .mid img{display:none}
  .at-station{font-size:11px}
 }
 @media(max-width:355px){
- #journey .railhead .mid{position:static;translate:0}
- #journey .railhead{gap:4px}
- #journey .railhead #leave,#journey .railhead .mid{font-size:12px}
  #sheet .foyer button span,.chart .destination span{padding-inline:3px}
  .at-station{padding-inline:3.5%}
  #sheet .map-legend{font-size:12px}
@@ -307,14 +212,11 @@
  #sheet[data-type=map]{width:min(94vw,calc((94dvh - 90px)*1.77 + 206px))}
  #sheet[data-type=map] #inside{display:grid;grid-template-columns:minmax(0,1fr) 133px;align-items:center;gap:12px 19px;padding:17px}
  #sheet .chart{grid-area:1/1/3/2}
- #sheet .map-legend,#sheet[data-type=map] .footrow{flex-direction:column;align-items:center;gap:10px;margin:0;text-align:center;font-size:13px}
- #sheet .map-legend{align-self:end}
- #sheet[data-type=map] .footrow{align-self:start}
- #sheet[data-type=map] .chip{font-size:13px;padding:5px 7px}
+ #sheet[data-type=map] .dest-tabs{display:flex;align-self:end;flex-direction:column;margin:0}
+ #sheet .map-legend,#sheet[data-type=map] .dest-tabs{flex-direction:column;align-items:center;gap:10px;margin:0;text-align:center;font-size:13px}
  #sheet .chart .destination{padding-bottom:6px}
  .chart .destination span{font-size:12px;padding:3px 5px}
- .chart .destination b{display:none}
- .chart .destination[data-got] b{display:inline;background:#a5e8d1;min-width:12px;height:auto}
+ .chart .destination b{display:inline;color:inherit;background:none;min-width:0;height:auto;font-size:10px}
 }
 @media(max-width:835px) and (min-width:801px){.links{gap:10px}nav{gap:8px}.hall-button{font-size:13px}}
 @media(max-width:358px){.foyer button span{padding-inline:3px}.at-station{letter-spacing:-.02em}}
@@ -325,13 +227,220 @@
 .invite{outline:2px solid #f5cf7c;outline-offset:3px;animation:invitation .7s ease-in-out 4}
 @keyframes invitation{50%{box-shadow:inset 0 0 10px #fdce8290,0 0 13px #f8c271b0}}
 @media(max-width:380px) and (min-width:350px){
- #stage .sill .wind #west,#stage .sill .wind #east{min-width:28px}
  #stage .pockets button{min-width:28px}
-}
-@media(max-width:349px){
- #stage .sill .wind #west,#stage .sill .wind #east{min-width:25px}
 }
 :is(.foyer,.chart):not(.ready) button{border:1px solid #8594ae}
 :is(.foyer,.chart):not(.ready) button:before{content:'✦';position:absolute;top:32%;color:#f4cb8d;left:50%;translate:-50% 0}
 :is(.foyer,.chart).unpainted .paint{display:none}
 @media(prefers-reduced-motion:reduce){.paint{transition:none}}
+/* The only numbered route is the eight-island ticket. */
+#journey #dusk{opacity:.45}
+#journey .cabin{display:block;width:min(92vw,1260px,max(655px,calc((100dvh - 316px)*2.34)));padding:16px 0 18px}
+#journey .railhead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:0 0 11px}
+#journey #leave{justify-self:start;color:#fff2d9}
+#journey .tools{justify-self:end;gap:11px}
+.stop-name{display:flex;align-items:center;gap:12px}
+#stationId{font-size:13px;color:#a7e6d6;font-weight:700;letter-spacing:.09em;line-height:1.6}
+#place{font-size:clamp(20px,2vw,27px);font-weight:800;line-height:1.3;letter-spacing:.025em;color:#fff1cf}
+#coach .sill{display:none}
+#journey #coach{margin:0 8px}
+#routeBar{display:grid;grid-template-columns:45px 1fr 45px;align-items:center;gap:12px;margin:0 auto 24px;width:95%;max-width:1000px}
+.rail-arrow{display:grid;place-items:center;width:100%;height:44px;color:#ffe2a7;background:#2c3859;box-shadow:inset 0 0 0 1px #79768a,inset 0 -4px #172040}
+.rail-arrow svg{width:23px;stroke-width:2.3}
+.rail-arrow:hover{background:#404869}
+.rail-arrow:active{background:#ffd285;color:#28213b}
+#itinerary{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));isolation:isolate;position:relative;align-items:start}
+#itinerary:before{position:absolute;top:18px;left:6%;right:6%;content:'';height:5px;background:repeating-linear-gradient(90deg,#8d6e63 0px 3px,transparent 3px 8px);border-block:1px solid #92705e;z-index:-1}
+.station-tab{display:grid;place-items:center;position:relative;gap:4px;min-width:0;color:#dbdbed}
+.station-tab .token{display:grid;place-items:center;width:42px;height:42px;transition:transform .14s}
+.station-tab .ord{display:grid;place-items:center;width:30px;height:30px;background:#2a3759;box-shadow:0 0 0 2px #808098,inset 0 -3px #1d2849;font:700 14px/1 Consolas,monospace}
+.station-tab .postmark{display:none;image-rendering:pixelated}
+.station-tab[data-sealed] .ord{display:none}
+.station-tab[data-sealed] .postmark{display:block;background:#1a2542;border-radius:50%;width:40px;height:40px}
+.station-tab[data-now] .ord{background:#ffda8b;color:#162448;box-shadow:0 0 0 2px #794a49,0 0 0 4px #ffca78,inset 0 -3px #dd9054}
+.station-tab[data-now] .postmark{box-shadow:0 0 0 2px #ffda8b}
+.station-tab .stop-label{font-size:13px;line-height:1.45;white-space:nowrap}
+.station-tab[data-now] .stop-label{color:#ffe198;font-weight:750}
+.station-tab[data-now]:after{content:'';display:block;background:#ffcc75;width:18px;height:3px;position:absolute;top:calc(100% + 3px)}
+.station-tab:is(:hover,:focus-visible) .token{transform:translateY(-2px)}
+#itinerary .station-tab.press:before{width:35px;height:35px;inset:2px auto auto 50%;translate:-50% 0}
+#detour{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 5px 26px;border-block:1px solid #a0b3cd43;padding:5px 0}
+#detour button{color:#b7ebea;min-height:35px;font-size:14px;padding:2px 6px}
+#detour button:hover{color:#ffda8e}
+#detour #resumeRoute{color:#ffe2a1;font-weight:700}
+#windowName{color:#e4dddb;font-size:13px;margin:0 5px}
+#stage .wind{gap:6px}
+#stage .wind #browse{min-width:0}
+#stage .wind #trip{min-height:29px}
+#journey .task{margin:22px 0 13px;justify-content:flex-start;gap:14px;min-height:44px}
+#showHint{display:flex;align-items:center;justify-content:center;gap:5px;color:#9aebd8;min-height:39px;font-size:14px;min-width:58px;white-space:nowrap}
+#showHint:hover{color:#ffdc9a}
+#showHint img{width:21px;image-rendering:pixelated}
+#mission{flex:1;min-width:0}
+#journey #action{min-height:43px;padding:6px 20px;line-height:1.45;font-size:15px;flex:none}
+#action:not(.onward):after{content:none}
+#journey .path{display:flex;align-items:center;gap:12px;padding:13px 0 0;border-top:1px solid #9988a166}
+#journey .path button{flex-direction:row;gap:7px;padding:7px 15px;min-height:46px;font-size:15px}
+#journey .path button img{width:24px}
+#journey #postcard{margin-left:auto}
+#journey .path button.utility{background:transparent;box-shadow:none;color:#e1dfeb;font-size:14px;padding-inline:7px}
+#journey .path button.utility:hover{background:#ffffff12;color:#ffdb94}
+#earned{font:700 13px/1.4 Consolas,monospace;color:#ffe09f}
+#journey.concert .cabin{width:min(92vw,1230px,max(640px,calc((100dvh - 389px)*2.32)))}
+#journey.concert .task{margin:10px 0}
+#journey.concert #score{margin-top:22px}
+.dest-tabs{display:flex;justify-content:center;gap:4px;max-width:395px;margin:0 auto 21px;background:#e4c898;padding:4px;box-shadow:inset 0 2px #bc9269}
+#sheet .dest-tab{display:block;flex:1;min-height:39px;line-height:1.35;min-width:0;font-size:15px;font-weight:700;color:#634831;padding:5px 12px}
+#sheet .dest-tab:hover{background:#ffebb7}
+#sheet .dest-tab[aria-current]{background:#293956;color:#ffe4aa;box-shadow:inset 0 -3px #17273f}
+#sheet[data-type=line] .note{margin:0 0 18px;text-align:center}
+#sheet[data-type=line] .dest-tabs{position:sticky;top:68px;z-index:3;max-width:none;box-shadow:0 -8px #fff0cb,0 8px #fff0cb}
+#sheet[data-type=line] .dest-tab{max-width:none}
+@media(max-width:720px){#sheet[data-type=line] .dest-tabs{top:60px}}
+@media(max-height:590px) and (orientation:landscape) and (min-width:560px){#sheet[data-type=line] .dest-tabs{position:static}}
+#sheet .chapter-art{display:block;margin:20px 0 0 auto}
+#sheet .map-legend{margin-bottom:0}
+.chart .destination i{font-style:normal;color:#8bf4b7}
+.chart .destination:is(.now,:hover) i{color:#135749}
+#sheet[data-type=line]{width:min(93vw,950px)}
+#sheet .stop-card span{text-align:center}
+#sheet .album-cover small{color:#ebdfca;font:400 13px/1.6 system-ui,sans-serif;letter-spacing:0;margin-top:3px}
+#sheet .album-cover strong,.bag-heading strong{font-size:17px}
+#sheet .bag-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 10px}
+#sheet .bag-heading small{margin-top:2px;font-size:13px}
+#sheet .bag-heading button{min-height:38px}
+#sheet .stamps{margin:0}
+#sheet .stamp,#sheet .souvenir{cursor:default}
+#sheet .stamp:not(.received){background:#efdeb8;color:#674f44}
+.uninked{display:grid;place-items:center;border:2px dashed #ad906c;color:#876b4f;font:700 17px Consolas,monospace;font-style:normal;width:48px;height:48px;border-radius:50%}
+#sheet .saved{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;min-height:30px;color:#6e5846;border-top:1px dashed #be9567;padding-top:11px}
+#sheet .stamp:hover,#sheet .souvenir:hover{translate:0}
+#sheet .souvenir:not(.received):hover{background:#efddb5;color:#382944}
+@media(max-height:785px) and (min-width:761px){
+ #journey .cabin{width:min(92vw,max(655px,calc((100dvh - 275px)*2.34)));padding-block:8px}
+ #journey .railhead{margin-bottom:4px}
+ #routeBar{margin-bottom:22px}
+ #journey .task{margin:18px 0 9px;min-height:41px}
+ #journey .path{padding-top:9px}
+ #journey .path button{min-height:42px}
+}
+@media(max-width:960px){
+ #routeBar{gap:8px;width:100%;grid-template-columns:38px 1fr 38px}
+ .station-tab .stop-label{font-size:12px}
+ #journey .railhead{gap:5px}
+ #journey .tools{gap:3px}
+ #journey .path button{padding:7px 9px;font-size:14px}
+}
+@media(max-width:760px){
+ #journey .cabin,#journey.concert .cabin{width:92vw;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(17px,env(safe-area-inset-bottom))}
+ #journey .railhead{gap:4px;margin:0 0 16px;font-size:13px}
+ .stop-name{display:grid;justify-items:center;gap:0;text-align:center}
+ #place{font-size:22px}
+ #stationId{font-size:12px;letter-spacing:.04em}
+ #journey #leave{font-size:13px}
+ #journey .tools button{font-size:13px;padding-inline:4px}
+ #routeBar{grid-template-columns:34px 1fr 34px;gap:4px;margin-bottom:20px}
+ #itinerary:before{top:19px}
+ #itinerary .station-tab{height:44px}
+ .station-tab .stop-label{display:none}
+ .station-tab .postmark,.station-tab .token{width:min(36px,7.6vw);height:min(36px,7.6vw)}
+ .station-tab[data-sealed] .postmark{width:100%;height:100%}
+ .station-tab .ord{width:min(29px,6vw);height:min(29px,6vw);font-size:12px;box-shadow:0 0 0 1px #88869f,inset 0 -2px #17203b}
+ .station-tab[data-now] .ord{box-shadow:0 0 0 1px #8c5141,0 0 0 3px #ffe1a3}
+ .station-tab[data-now]:after{top:auto;bottom:-1px;height:2px;width:12px}
+ .rail-arrow{height:41px}
+ .rail-arrow svg{width:18px}
+ #journey .task{margin:20px 0 12px;font-size:14px;gap:7px}
+ #showHint{min-width:37px;flex-direction:column;gap:0;font-size:11px}
+ #journey #action{padding:6px 10px;font-size:13px;min-width:55px}
+ #journey .path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+ #journey .path button,#journey .path .utility{display:flex;flex-direction:column;padding:7px 2px;gap:4px;font-size:13px;min-height:62px;width:100%}
+ #journey .path button.utility{background:#222e4c;font-size:13px}
+ #journey .path #earned{font-size:11px;position:absolute;background:#18223e;top:4px;right:5px;padding:0 3px}
+ #journey .path [data-open=album]{position:relative}
+ #journey .path [data-open=album] img{translate:-9px}
+ #journey #score{grid-template-columns:1fr}
+ #journey #coach{margin-inline:5px}
+ #detour{margin-bottom:19px}
+ #detour button{font-size:13px;padding-inline:2px}
+}
+@media(max-width:550px){
+ #sheet .chart .destination b{display:inline;min-width:auto;font-size:10px;height:auto;background:none;color:inherit}
+ #sheet .chart .destination span{font-size:11px;gap:3px;padding:3px}
+ #sheet .chart .destination i{position:absolute;display:grid;place-items:center;top:-9px;right:-3px;width:13px;height:13px;line-height:1;font:700 10px/1 system-ui;background:#b2fbd9;color:#12493a;box-shadow:0 0 0 1px #082c46}
+ #sheet .album-cover small,#sheet .bag-heading small{font-size:12px}
+ #sheet .album-cover strong,#sheet .bag-heading strong{font-size:15px}
+ .uninked{width:35px;height:35px;font-size:13px}
+ #windowName{display:none}
+ #sheet .bag-heading{gap:7px}
+ #sheet .bag-heading button{font-size:13px}
+}
+@media(max-width:370px){
+ #journey .railhead{font-size:12px}
+ #journey #leave,#journey .tools button{font-size:12px;padding-inline:3px}
+ #place{font-size:18px}
+ #journey #action{font-size:12px;padding-inline:7px}
+ #journey #mission{font-size:12px}
+ #routeBar{gap:4px;grid-template-columns:29px 1fr 29px}
+ #journey .path button{font-size:12px}
+ #sheet .chart .destination span{font-size:10px;gap:2px;padding:3px 2px}
+ .uninked{width:29px;height:29px}
+}
+@media(max-height:550px) and (orientation:landscape) and (min-width:560px){
+ #journey .cabin,#journey.concert .cabin{padding:0 0 8px;display:grid;grid-template-columns:minmax(0,1fr) minmax(185px,30%);grid-template-rows:auto auto 1fr auto;width:min(94vw,calc((100dvh - 92px)*3.19));column-gap:2.8vw}
+ #journey .railhead{grid-row:1;grid-column:1/-1;margin:0 0 3px;min-height:41px}
+ .stop-name{display:flex;flex-direction:row;gap:7px}
+ #stationId{font-size:11px}#place{font-size:18px}
+ #routeBar,#detour{grid-column:1;grid-row:2;margin:0 0 10px}
+ #routeBar{grid-template-columns:33px 1fr 33px}
+ .rail-arrow{height:33px}
+ .station-tab .stop-label{display:none}
+ #itinerary .station-tab,.station-tab .token{height:33px}
+ #itinerary .postmark{width:31px;height:31px}
+ #itinerary:before{top:14px}
+ .station-tab .ord{width:24px;height:24px;font-size:12px}
+ #journey #coach,#journey.concert #coach{grid-column:1;grid-row:3/5;align-self:center}
+ #journey .task,#journey.concert .task{grid-column:2;grid-row:2/4;align-self:center;display:grid;grid-template-columns:auto 1fr;margin:0;gap:5px}
+ #showHint{width:auto;font-size:12px;min-width:30px;flex-direction:column;gap:1px}
+ #journey #mission{font-size:13px}
+ #journey #action{grid-column:1/-1;min-height:34px;font-size:13px}
+ #journey .path{grid-row:4;grid-column:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0 0;padding:8px 0 0}
+ #journey .path button,#journey .path button.utility{height:39px;font-size:12px;min-height:39px;flex-direction:row;min-width:0;padding:4px;gap:4px}
+ #journey .path button img{width:18px}
+ #journey .path [data-open=album] img{translate:0}
+ #journey #earned{display:none}
+ #journey.concert #score{grid-column:2;grid-row:2;margin:0;gap:1px;padding-bottom:3px}
+ #journey.concert .task{grid-row:3;display:block;font-size:12px}
+ #journey.concert #songTitle{display:none}
+ #journey.concert #keys button{height:29px;font-size:12px}
+ #journey.concert #action{min-height:25px;margin-top:3px;padding:1px 6px}
+ #score #replay{min-height:24px;font-size:12px;padding-inline:2px}
+ #phrase span{width:16px;height:22px;font-size:11px}
+ #journey.concert #score{grid-template-columns:1fr}
+ #detour button{min-height:27px;font-size:12px}
+}
+#sheet .chart .destination.now span{background:#ffe29d;color:#38253c}
+#sheet .chart .destination.now span:after{background:#ffe29d}
+#journey.chapter-picture #detour,#journey.chapter-picture .path{display:none}
+#journey.chapter-picture .railhead{margin-bottom:22px}
+@media(min-width:560px) and (min-height:551px) and (max-height:699px){
+ #journey .cabin{width:min(92vw,max(552px,calc((100dvh - 278px)*2.34)));padding-block:7px}
+ #journey.concert .cabin{width:min(92vw,max(482px,calc((100dvh - 370px)*2.34)))}
+ #journey.concert #score{grid-template-columns:1fr;margin-top:15px;gap:5px}
+ #journey .railhead{margin-bottom:5px}
+ #journey .path{padding-top:6px}
+ #journey.concert .task{margin:6px 0}
+ #journey.concert #detour{margin-bottom:16px}
+ #journey.concert .railhead button{min-height:32px}
+ #journey .tools{gap:4px}
+ #journey .path button{min-height:38px;padding:4px 6px;font-size:13px}
+ #journey .path button.utility{font-size:13px}
+ #journey #place{font-size:20px}
+ #journey #score #keys button{height:33px}
+ #journey #replay{min-height:30px}
+}
+@media(max-height:550px) and (orientation:landscape) and (min-width:560px){
+ #journey.chapter-picture #coach{grid-row:2/5}
+ #journey.chapter-picture .task{grid-row:2/5}
+ #journey.chapter-picture .railhead{margin-bottom:10px}
+}

@@ -1,12 +1,12 @@
 /* Local tools. Reading and travel are always available without an account. */
 const pict=(name,alt='')=>'<img alt="'+alt+'" src="art/'+name+'.png">'
-const pages={hall:['海上候车厅','train'],line:['沿途风景','train'],chapters:['本页目录','note'],map:['群岛地图','map'],album:['我的旅行册','ticket'],search:['搜索手册','glass'],start:['选择安装方式','desktop'],demo:['路由体验','screens'],festival:['灯火纪念日','heart'],share:['分享这一站','flag']}
+const pages={hall:['海上候车厅','train'],line:['旅行地图','map'],chapters:['本页目录','note'],map:['旅行地图','map'],album:['我的收藏','ticket'],search:['搜索手册','glass'],start:['选择安装方式','desktop'],demo:['路由体验','screens'],festival:['灯火纪念日','heart'],share:['分享这一站','flag']}
 let trial=0
 function openSheet(kind){if(Object.hasOwn(pages,kind))Deck.panel(kind)}
 function drawSheet(kind){
  if(!Object.hasOwn(pages,kind))return
  $('#navToggle').setAttribute('aria-expanded',String(kind==='hall'));clearTimeout(unlockTime);clearTimeout(nightJob)
- trial++;pane.replaceChildren()
+ previews?.disconnect();trial++;pane.replaceChildren()
  const [label,icon]=pages[kind]
  sheet.dataset.type=kind;$('#sheetTitle').textContent=label;$('#sheetIcon').src='art/'+icon+'.png'
  $('#sheetMessage').classList.remove('pop')
@@ -17,10 +17,10 @@ function drawSheet(kind){
  if(kind!=='search')$('#closeSheet').focus({preventScroll:true})
  if(kind==='line')requestAnimationFrame(()=>{
   const tile=$('.stop-card[aria-current]')
-  if(tile&&sheet.open)sheet.scrollTop=Math.max(0,tile.offsetTop-sheet.clientHeight*.38)
+  if(tile&&sheet.open&&sheet.dataset.type==='line')sheet.scrollTop=Math.max(0,tile.offsetTop-sheet.clientHeight*.38)
  })
 }
-sheet.addEventListener('close',()=>{if(sheet.open)return;trial++;$('#navToggle').setAttribute('aria-expanded','false');SFX.play('close')})
+sheet.addEventListener('close',()=>{if(sheet.open)return;previews?.disconnect();trial++;$('#navToggle').setAttribute('aria-expanded','false');SFX.play('close')})
 $('#closeSheet').onclick=Deck.closeSheets
 $('#backSheet').onclick=Deck.back
 function contentsPage(){
@@ -31,63 +31,74 @@ function contentsPage(){
   list.append(a)
  }
  pane.append(list)
+ if(!guide){
+  const art=el('button','subtle chapter-art')
+  art.dataset.travel='map'
+  art.textContent='用插画选章节 →'
+  pane.append(art)
+ }
 }
+function destinationTabs(kind){
+ const tab=(k,label)=>'<button class="dest-tab" data-open="'+k+'"'+(kind===k?' aria-current="page"':'')+'>'+label+'</button>'
+ return '<div class="dest-tabs" role="group" aria-label="选择旅行方式">'+tab('map','八岛集章')+tab('line','自由看景')+'</div>'
+}
+let previews
 function linePage(){
- const field=el('div','all-stops')
- const intro=el('p','note')
- const place=shownPlace()
- intro.textContent=(place?(story.open?'当前在':'手册车窗 · ')+names[place]+'。':'')+'点一扇车窗直接到站，金色标记代表可盖章。'
- pane.append(intro,field)
- const watcher=new IntersectionObserver(entries=>{
+ const field=el('div','all-stops'),place=shownPlace()
+ pane.innerHTML=destinationTabs('line')+'<p class="note">随便逛逛，不用集章。看完可以回到'+names[Pass.anchor()||islands[0][0]]+'。</p>'
+ pane.append(field)
+ previews?.disconnect()
+ previews=new IntersectionObserver(entries=>{
   for(const e of entries)if(e.isIntersecting){
-   watcher.unobserve(e.target)
+   previews.unobserve(e.target)
    View.preview(e.target.dataset.travel,e.target.querySelector('canvas')).catch(()=>{})
   }
  },{root:sheet,rootMargin:'100px'})
- for(let i=0;i<scenic.length;i++){
-  const k=scenic[i],b=el('button','stop-card'),n=islands.findIndex(t=>t[0]===k)
+ for(const k of scenic){
+  // The undersea chest belongs to island 4. The illustrated chapter selector is a reader tool.
+  if(Pass.station(k)||k==='map'||(k==='afterhours'&&items.size<3&&place!==k))continue
+  const b=el('button','stop-card')
   b.dataset.travel=k
   if(k===place)b.setAttribute('aria-current','location')
-  const tag=n<0?'':earned.has(k)?'<em class="got">已盖章</em>':'<em>可盖章</em>'
-  b.innerHTML='<canvas width="272" height="116" aria-hidden="true"></canvas><span><small>'+String(i+1).padStart(2,'0')+'</small> '+names[k]+'</span>'+tag
-  field.append(b);watcher.observe(b)
+  b.innerHTML='<canvas width="272" height="116" aria-hidden="true"></canvas><span>'+names[k]+'</span>'
+  field.append(b);previews.observe(b)
  }
- sheet.addEventListener('close',()=>watcher.disconnect(),{once:true})
 }
-
 function albumPage(){
- const next=Pass.next(),all=earned.size===8
- const proceed=all?(Score.done()?'再奏一遍':'去星轨合奏'):'去'+names[next]
- const lead=all?(Score.done()?'今日曲印 · '+Score.piece()[0]:'今日合奏 · '+Score.piece()[0]):'还差 '+(8-earned.size)+' 枚，点亮整条航线'
- pane.innerHTML='<div class="album-cover"><div><small>SEA RAILWAY　/　OFM</small><strong>'+lead+'</strong></div><button class="chip" data-travel="'+next+'">'+proceed+' →</button></div>'+
- '<div class="counts"><span>'+pict('star')+' 沿途印章</span><b>'+earned.size+' / 8</b></div><div class="stamps"></div>'+
- '<div class="counts"><span>'+pict('bag')+' 窗台行李</span><b>'+items.size+' / 3</b></div><div class="reliclist"></div>'+
- '<div class="footrow"><span class="small">'+(saveOK?'保存在当前浏览器':'当前浏览器仅临时保存')+'</span><button class="subtle" data-open="map">打开群岛地图 →</button></div>'
- if(Score.done()&&all){$('.album-cover').prepend(Pass.seal(8,true));$('.album-cover button').setAttribute('data-reprise','')}
- islands.forEach(([name,goal,art,desc,award],i)=>{
-  const got=earned.has(name),btn=el('button','stamp'+(got?' received':''))
-  btn.title=got?'重游'+names[name]:desc;btn.dataset.travel=name
-  btn.style.setProperty('--ink',Pass.inks[i]);btn.style.setProperty('--tilt',(i%2===1?3:-5)+'deg')
-  btn.innerHTML='<span></span><strong>'+names[name]+'</strong><small>'+(got?award:'未盖章')+'</small>'
-  btn.querySelector('span').append(Pass.seal(i))
-  $('.stamps').append(btn)
+ const full=earned.size===islands.length,allBags=items.size===3
+ const line=full?(Score.done()?'今日曲印 · '+Score.piece()[0]:'已解锁海湾烟火和星轨合奏'):'集齐八枚，解锁海湾烟火和星轨合奏。'
+ const go=full?'<button class="chip" data-travel="orbit"'+(Score.done()?' data-reprise':'')+'>'+(Score.done()?'再奏一遍':'星轨合奏')+'</button>':'<button class="chip" data-open="map">去地图集章</button>'
+ pane.innerHTML='<div class="album-cover"><div><strong>岛屿印章　'+earned.size+' / 8</strong><small>'+line+'</small></div>'+go+'</div>'+
+  '<div class="stamps" role="list" aria-label="我的岛屿印章"></div>'+
+  '<div class="bag-heading"><div><strong>随身行李　'+items.size+' / 3</strong><small>'+(allBags?'行李已集齐，夜班车票已收好。':'找齐三件行李，收藏夜班车票。')+'</small></div>'+
+  '<button class="subtle" data-travel="'+(allBags?'afterhours':'windows')+'">'+(allBags?'搭夜班车':'去车厢找')+' →</button></div>'+
+  '<div class="reliclist" role="list" aria-label="我的行李"></div>'+
+  '<div class="saved"><span>'+(saveOK?'进度保存在当前浏览器':'当前浏览器仅临时保存')+'</span></div>'
+ if(Score.done()&&full)$('.album-cover').prepend(Pass.seal(8,true))
+ islands.forEach(([place,goal,art,desc,award],i)=>{
+  const got=earned.has(place),item=el('div','stamp'+(got?' received':''))
+  item.setAttribute('role','listitem')
+  item.style.setProperty('--ink',Pass.inks[i]);item.style.setProperty('--tilt',(i%2===1?3:-5)+'deg')
+  item.innerHTML='<span></span><strong>'+names[place]+'</strong><small>'+(got?award:'未盖章')+'</small>'
+  if(got)item.querySelector('span').append(Pass.seal(i))
+  else item.querySelector('span').innerHTML='<i class="uninked" aria-label="未盖章">0'+(i+1)+'</i>'
+  $('.stamps').append(item)
  })
  for(const [key,[thing,person]] of Object.entries(crew)){
   const got=items.has(key)
-  let b=el('button','souvenir'+(got?' received':''))
-  b.innerHTML=pict(key)+'<b>'+thing+'</b><small>'+(got?person:'去沿海车厢找')+'</small>'
-  b.dataset.travel=got&&items.size===3?'afterhours':'windows'
-  $('.reliclist').append(b)
+  const item=el('div','souvenir'+(got?' received':''))
+  item.setAttribute('role','listitem')
+  item.innerHTML=pict(key)+'<b>'+thing+'</b><small>'+(got?person:'未找到')+'</small>'
+  $('.reliclist').append(item)
  }
- const extras=el('div','bonuses')
- if(items.size===3)extras.innerHTML+='<button class="chip" data-travel="afterhours">夜班列车</button>'
- if(all)extras.innerHTML+='<button class="chip" data-open="festival">海湾烟火</button>'
- if(!story.open&&record.place&&scenic.includes(record.place)&&!['trip',next,'afterhours'].includes(record.place))extras.innerHTML+='<button class="chip" data-travel="'+record.place+'">续乘 · '+names[record.place]+'</button>'
- if(extras.children.length)$('.footrow').before(extras)
+ if(full){
+  const b=el('button','subtle');b.dataset.open='festival';b.textContent='再看烟火'
+  $('.saved').append(b)
+ }
 }
 function festivalPage(){
  if(earned.size!==8){albumPage();return}
- pane.innerHTML='<img class="festival" src="art/festival.svg'+(calm?'#still':'')+'" alt="海湾上空绽放的心形烟花"><p>八座岛的灯都亮了。沿着星光弹完今天的《'+Score.piece()[0]+'》，明信片上会多一枚曲印。</p><div class="footrow"><button data-open="album" class="subtle">翻开旅行册</button><button class="chip" data-travel="orbit">去星轨合奏 →</button></div>'
+ pane.innerHTML='<img class="festival" src="art/festival.svg'+(calm?'#still':'')+'" alt="海湾上空绽放的心形烟花"><p>八座岛的灯都亮了。沿着星光弹完今天的《'+Score.piece()[0]+'》，明信片上会多一枚曲印。</p><div class="footrow"><button data-open="album" class="subtle">查看收藏</button><button class="chip" data-travel="orbit">去星轨合奏 →</button></div>'
  SFX.play('secret')
 }
 function route(path){

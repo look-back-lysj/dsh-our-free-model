@@ -214,7 +214,7 @@ const View=(()=>{
   const factor=1-Math.exp(-dt*6.2)
   xy.x+=((calm?0:dest.x)-xy.x)*factor;xy.y+=((calm?0:dest.y)-xy.y)*factor
   const ctx=hctx;ctx.fillStyle='#151b36';ctx.fillRect(0,0,w,h)
-  let dr=drag?clamp(drag.dx/6,-17,17):0
+  let dr=drag&&story.open&&Pass.station(key)?clamp(drag.dx/6,-17,17):0
   if(key==='trip')Seaway.draw(ctx,dt,calm);else for(const item of load(key))layer(ctx,item,xy.x+dr,xy.y,age,pan?(1-travel)**2*26*pan.sign:0)
   if(pan&&travel<1&&!calm){
    let dir=pan.sign,e=travel*travel*(3-2*travel),slice=Math.floor(e*(w+16)),a=w-slice
@@ -334,7 +334,7 @@ const View=(()=>{
  window.addEventListener('pointerup',e=>{
   if(drag?.id!==e.pointerId)return
   let d=drag;drag=null
-  if(Math.abs(d.dx)>42&&Math.abs(d.dx)>Math.abs(d.y-e.clientY)*1.2){deny=performance.now()+400;window.onSwipe?.(d.dx<0?1:-1)}
+  if(Math.abs(d.dx)>42&&Math.abs(d.dx)>Math.abs(d.y-e.clientY)*1.2){deny=performance.now()+100;window.onSwipe?.(d.dx<0?1:-1)}
  })
  window.addEventListener('pointercancel',()=>drag=null)
  c.addEventListener('click',e=>{

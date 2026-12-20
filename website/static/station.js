@@ -115,24 +115,22 @@ const Station=(()=>{
   }
  }
  function open(){
-  const last=scenic.includes(record.place)&&record.place!=='trip'?record.place:'trip'
+  const last=Pass.start()
   const onboard=story.open
-  const label=onboard?'回到车窗':last==='trip'?'自由旅行':'继续旅行'
+  const label=onboard?'回到车窗':Pass.hasTrip()?'继续旅行':'开始旅行'
   const loc=onboard?current:last
   const ticket=onboard?'data-cabin':'data-travel="'+loc+'"'
-  const status=onboard?'当前在'+names[current]:last==='trip'?'海上列车 · 随时出发':'上次停在'+names[last]
+  const status=onboard?'当前在'+names[current]:Pass.hasTrip()?'上次停在'+names[last]:'从灯塔湾出发'
   pane.innerHTML='<div class="foyer"><img class="paint" width="1792" height="800" alt="" src="art/hall.webp">'+
-    '<button data-open="line"><span>沿途风景</span></button>'+
+    '<button data-open="chapters"><span>手册目录</span></button>'+
     '<button '+ticket+'><span>'+label+'</span></button>'+
-    '<button data-open="map"><span>群岛地图</span></button>'+
-    '<button data-open="album"><span>旅行册</span></button></div>'+
+    '<button data-open="map"><span>旅行地图</span></button>'+
+    '<button data-open="album"><span>我的收藏</span></button></div>'+
     '<div class="at-station"><span>'+status+'</span><span>印章 '+earned.size+' / 8　行李 '+items.size+' / 3</span></div>'+
     '<div class="shortcuts">'+
     '<button data-open="start">'+pict('desktop')+'下载与安装</button>'+
-    '<a href="#read">'+pict('ticket')+'使用手册</a>'+
     '<button data-open="search">'+pict('glass')+'搜索手册</button>'+
     '<button data-open="demo">'+pict('screens')+'功能体验</button>'+
-    '<button data-open="chapters">'+pict('note')+'本页目录</button>'+
     '<a target="_blank" rel="noopener" href="'+$('.out').href+'">'+pict('flag')+'GitHub ↗</a></div>'
   if(onboard)$('[data-cabin]').onclick=Deck.closeSheets
   animate($('.foyer'),896,400,drawHall)
@@ -172,21 +170,20 @@ const Station=(()=>{
   g.globalAlpha=1
  }
  function map(){
-  const visible=shownPlace(),loc=Pass.idx(visible),next=Pass.next()
-  const mapHint=!visible?'从站台出发，点岛屿选站':story.open?'当前在'+names[visible]:'手册车窗 · '+names[visible]
-  pane.innerHTML='<div class="map-legend"><strong>印章 '+earned.size+' / 8</strong><span>'+mapHint+'</span></div>'+
+  const visible=shownPlace(),loc=Pass.idx(visible)
+  const mapHint=loc<0?'点一座岛，找风景里的印章':'当前在'+names[islands[loc][0]]
+  pane.innerHTML=destinationTabs('map')+
    '<div class="chart"><img class="paint" width="1536" height="864" src="art/islands.webp" alt=""></div>'+
-   '<div class="footrow"><button class="chip" data-travel="'+next+'">去'+names[next]+' →</button><button class="subtle" data-open="album">翻开旅行册 →</button></div>'
+   '<div class="map-legend"><span>'+mapHint+'</span><strong>✓ 已盖章 '+earned.size+' / 8</strong></div>'
   const chart=$('.chart')
   islands.forEach(([name,goal,art,desc,award],i)=>{
    const got=earned.has(name)
    const b=el('button','destination')
-   b.dataset.travel=name;b.ariaLabel='前往'+names[name]+(i===loc?'，当前车站':'')+(got?'，已盖章':'')
+   b.dataset.travel=name;b.ariaLabel='第 '+(i+1)+' 站 · '+names[name]+(i===loc?'，当前车站':'')+(got?'，已盖章':'')
    b.title=got?award:desc
    if(i===loc){b.classList.add('now');b.setAttribute('aria-current','location')}
-   if(name===next)b.classList.add('upcoming')
    b.style.setProperty('--col',i<4?i+1:8-i);b.style.setProperty('--row',i<4?'1':'2')
-   b.innerHTML='<span><b>'+(got?'✓':'0'+(i+1))+'</b>'+names[name]+'</span>'
+   b.innerHTML='<span><b>0'+(i+1)+'</b>'+names[name]+(got?'<i>✓</i>':'')+'</span>'
    if(got)b.toggleAttribute('data-got',true)
    chart.append(b)
   })

@@ -36,8 +36,8 @@
       <a href="#read">使用手册</a>
       <button data-open="demo">功能体验</button>
       <button data-open="chapters" class="phone">本页目录</button>
-      <button data-open="map"><span class="desk">群岛</span>地图</button>
-      <button data-open="album" class="tally">旅行册<i></i></button>
+      <button data-open="map">旅行地图</button>
+      <button data-open="album" class="tally">我的收藏<i></i></button>
       <button data-open="search" class="phone">搜索手册</button>
       <a href="%%GITHUB%%" class="phone" target="_blank" rel="noopener">GitHub ↗</a>
     </div>
@@ -68,8 +68,8 @@
             <div class="pockets"><button data-find="bag" aria-label="猫耳包"></button><button data-find="hat" aria-label="紫羽帽"></button><button data-find="cup" aria-label="绿盖咖啡杯"></button></div>
             <button id="hint" aria-label="提示可点击的位置" title="提示可点击的位置">提示</button>
             <div class="wind">
-              <button id="west" title="上一处风景" aria-label="上一处风景">◀</button><button title="群岛地图" id="browse">窗外</button><button title="下一处风景" id="east" aria-label="下一处风景">▶</button>
-              <button id="trip" title="自由旅行">发车</button>
+              <span id="windowName"></span><button title="打开旅行地图" id="browse">地图</button>
+              <button id="trip" title="进入当前风景">进入</button>
             </div>
           </div>
         </div>
@@ -81,7 +81,7 @@
       </div>
     </aside>
     <article>%%BODY%%
-      <div class="tail"><a href="%%HOME%%"><img src="art/train.png" alt=""> 回到站台</a><button data-travel="trip">搭乘海上列车 →</button></div>
+      <div class="tail"><a href="%%HOME%%"><img src="art/train.png" alt=""> 回到站台</a><button data-board>搭乘海上列车 →</button></div>
     </article>
   </div>
   <footer>Our Free Model · <a href="%%GITHUB%%" target="_blank" rel="noopener">社区预览</a><span>进度保存在当前浏览器</span></footer>
@@ -91,23 +91,29 @@
   <div class="cabin">
     <div class="railhead">
       <button id="leave"><span>←</span> 返回<span class="desk">阅读</span></button>
-      <button class="mid" data-open="hall" aria-haspopup="dialog" aria-label="打开候车厅菜单"><img src="art/train.png" alt=""> 候车厅</button>
+      <div class="stop-name" aria-live="polite" aria-atomic="true"><span id="stationId"></span><h2 id="place"></h2></div>
       <div class="tools"><button id="cabSound" aria-pressed="false">音效关</button><button id="cabMotion">暂停</button></div>
     </div>
-    <div class="titlebar"><div><span id="stationId"></span><h2 id="place"></h2></div>
-      <div id="itinerary" role="group" aria-label="群岛车票，选择一站直接前往"></div>
-      <div class="badge"><img src="art/ticket.png" alt=""><output id="earned"></output></div></div>
+    <div id="routeBar" aria-label="八岛集章路线" role="group">
+      <button id="west" class="rail-arrow" aria-label="上一站"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <div id="itinerary" role="group" aria-label="直接选站"></div>
+      <button id="east" class="rail-arrow" aria-label="下一站"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+    <div id="detour" hidden>
+      <button id="resumeRoute"></button>
+      <button data-open="line">换个风景 <span aria-hidden="true">▦</span></button>
+    </div>
     <div id="coach"></div>
     <div id="score" hidden>
       <div class="scoreTop"><span id="songTitle"></span><div id="phrase" aria-label="今日旋律"></div><button id="replay" type="button">听一遍</button></div>
       <div id="keys" role="group" aria-label="星轨琴键，键盘数字 1 至 8 可演奏"></div>
     </div>
-    <div class="task"><span id="mission" aria-live="polite"></span><button id="action"></button></div>
+    <div class="task"><button id="showHint" title="标出画面里可点的位置" aria-label="标出可点的位置"><img src="art/lamp.png" alt=""><span>提示</span></button><span id="mission" aria-live="polite"></span><button id="action"></button></div>
     <div class="path">
-      <button data-open="map"><img src="art/map.png" alt="">群岛地图</button>
-      <button data-open="album"><img src="art/ticket.png" alt="">旅行册</button>
-      <button id="postcard"><img src="art/letter.png" alt="">存明信片</button>
-      <button id="share"><img src="art/flag.png" alt="">分享此站</button>
+      <button data-open="map"><img src="art/map.png" alt="">旅行地图</button>
+      <button data-open="album"><img src="art/ticket.png" alt="">我的收藏 <output id="earned"></output></button>
+      <button id="postcard" class="utility" title="保存明信片"><img src="art/letter.png" alt="">存明信片</button>
+      <button id="share" class="utility" title="复制链接，分享此处风景"><img src="art/flag.png" alt="">分享</button>
     </div>
   </div>
 </dialog>

@@ -3,30 +3,32 @@
 const guide=document.documentElement.dataset.book==='guide'
 const sceneFrame=$('#stage'),seat=$('#berth'),story=$('#journey'),sheet=$('#sheet'),pane=$('#inside'),qr=$('#qr')
 const stops=$$('.stop'),chapters=$$('article section'),first=guide?'windows':'north'
-const MAPDEST=[['桌面安装包','freight'],['赞助商','north'],['独立本地服务','signal'],['安装插件','works'],['核心能力','reef'],['网络与隐私','locks'],['开发与贡献','studio'],['许可证','archive'],['贡献者','lanterns'],['Star 趋势','orbit']]
-const names={trip:'海上漫游',harbor:'日落港',afterhours:'夜班列车',haven:'灯塔湾',map:'航线图',north:'北辰观星台',freight:'货运码头',signal:'山间电台',works:'机车工坊',market:'集市',reef:'珊瑚海',windows:'沿海车厢',isles:'风帆群岛',library:'夜读室',locks:'双瀑水闸',warning:'雨中灯塔',beach:'潮汐沙滩',post:'海边邮局',studio:'零件工房',archive:'海风书库',lanterns:'灯火小镇',orbit:'星轨',trenches:'沉船遗迹'}
+const MAPDEST=[['桌面安装包','freight'],['赞助商','north'],['独立本地服务','signal'],['装进 dsh','works'],['核心能力','reef'],['网络与隐私','locks'],['开发与贡献','studio'],['许可证','archive'],['贡献者','lanterns'],['Star 趋势','orbit']]
+const names={trip:'海上漫游',harbor:'日落港',afterhours:'夜班列车',haven:'灯塔湾',map:'手册插画',north:'北辰观星台',freight:'货运码头',signal:'山间电台',works:'机车工坊',market:'集市',reef:'珊瑚海',windows:'沿海车厢',isles:'风帆群岛',library:'夜读室',locks:'双瀑水闸',warning:'雨中灯塔',beach:'潮汐沙滩',post:'海边邮局',studio:'零件工房',archive:'海风书库',lanterns:'灯火小镇',orbit:'星轨',trenches:'沉船遗迹'}
 const scenic=['trip','harbor','haven','freight','works','signal','isles','reef','trenches','locks','lanterns','north','library','market','archive','studio','post','beach','warning','windows','orbit','afterhours','map']
 const islands=[
- ['haven','ferry','flag','在港湾里点一下渡轮，听它鸣笛。','潮汐邮轮',101,145],
+ ['haven','ferry','flag','点渡轮鸣笛，收下本站印章。','潮汐邮轮',101,145],
  ['works','furnace','gear','点机车的烟囱，给锅炉添一把火。','蒸汽之心',315,88],
  ['signal','radio','bolt','碰一下信号塔，让山谷收到电波。','山谷回音',550,152],
- ['reef','whale','fish','点星鲸，跟它潜入海底，再打开宝箱。','星海宝藏',785,96],
+ ['reef','whale','fish','点星鲸潜入海底，再打开宝箱。','星海宝藏',785,96],
  ['lanterns','lantern','lamp','在小镇上空点亮一盏天灯。','万家灯火',736,309],
  ['north','star','star','找到天文台上方最亮的星。','北辰星辉',494,337],
  ['archive','wax','ticket','给案头的信盖上火漆印。','藏书印记',265,279],
  ['post','letter','letter','把信投进红色邮筒，送出纸飞机。','远方来信',90,365]
 ]
-const tasks={trip:'点列车加速，左右滑动或按方向键换站。',harbor:'点点行李，或者拨动右上角的车站时钟。',afterhours:'三件行李在窗台上。拨动时钟可以回到白天。',trenches:'点亮海底的宝箱，拿到星海宝藏。',freight:'打开吊车上的木箱，或者让渡轮鸣笛。',windows:'点窗台上的猫耳包、紫羽帽和咖啡杯。',market:'集市里藏着两位维护者的行李。',library:'翻开桌上的书。',beach:'看看漂流瓶里装了什么。',locks:'点水闸，让鱼群跃出水面。',warning:'为航船点亮雨中的灯塔。',orbit:'挨个点亮星星，用它们弹一段旋律。',studio:'转动齿轮，寻找工坊里的紫羽帽。',map:'点一下岛屿，前往对应的车站。',isles:'试着点亮灯塔，或唤醒海湾里的渡轮。'}
+const tasks={trip:'点列车加速，看看下一片海。',harbor:'点点行李，或者拨动右上角的车站时钟。',afterhours:'三件行李在窗台上。拨动时钟可以回到白天。',trenches:'点亮海底的宝箱，拿到星海宝藏。',freight:'打开吊车上的木箱，或者让渡轮鸣笛。',windows:'点窗台上的猫耳包、紫羽帽和咖啡杯。',market:'集市里藏着两位维护者的行李。',library:'翻开桌上的书。',beach:'看看漂流瓶里装了什么。',locks:'点水闸，让鱼群跃出水面。',warning:'为航船点亮雨中的灯塔。',orbit:'挨个点亮星星，用它们弹一段旋律。',studio:'转动齿轮，寻找工坊里的紫羽帽。',map:'点画面里的小岛，打开对应的手册章节。',isles:'试着点亮灯塔，或唤醒海湾里的渡轮。'}
 const crew={bag:['猫耳包','Ebony-Vinyl'],hat:['紫羽帽','zixin947'],cup:['绿盖咖啡','look-back-lysj']}
 const say={ferry:'渡轮出港',crate:'箱子里有一把金币',radio:'山那边发来了回音',wheel:'传动轮转起来了',furnace:'锅炉点火',gate:'鱼群跃过了水闸',wax:'火漆印已盖好',letter:'纸飞机飞出海港',lantern:'放飞一盏天灯',bottle:'漂流瓶里是一封海上的信',book:'书里夹着一片金叶',jelly:'水母亮起了小灯',star:'星星发出了和声',bell:'发车铃响了',beacon:'灯塔亮了',treasure:'你找到了海底宝藏'}
 const key='ofm:searail:v1'
 let saveOK=true
 function loadRecord(){try{const value=JSON.parse(localStorage.getItem(key)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{saveOK=false;return {}}}
 const record=loadRecord(),items=new Set(Object.keys(crew).filter(k=>record.items?.includes?.(k))),earned=new Set(islands.map(x=>x[0]).filter(k=>record.earned?.includes?.(k)))
+if(!Pass.station(record.lastIsland)&&Pass.station(record.place))record.lastIsland=Pass.station(record.place)
+if(record.place==='map')record.place=Pass.station(record.lastIsland)
 let userSound=false,expected=first,current=first,selected=-1,manual=false,scrollTick=0,nightJob,highlightTime,unlockTime
 let returnSpot=0,returnScene=first,lastFocus=null,sequence=0,routeReady=false
 function store(){
- try{localStorage.setItem(key,JSON.stringify({items:[...items],earned:[...earned],song:record.song,night:guide?!!record.night:Harbour.dark,place:record.place||'trip',calm}))}
+ try{localStorage.setItem(key,JSON.stringify({items:[...items],earned:[...earned],song:record.song,night:guide?!!record.night:Harbour.dark,place:record.place||'trip',lastIsland:record.lastIsland,calm}))}
  catch{saveOK=false}
 }
 function hud(msg,delay=2300){
@@ -99,6 +101,7 @@ function syncAlbum(){
 function collect(k,nearCover=false){
  const newly=!items.has(k);items.add(k)
  syncAlbum();store()
+ if(story.open&&current==='windows')mission(current)
  if(nearCover){Harbour.find(k);SFX.play(({bag:'purr',hat:'wind',cup:'splash'})[k])}
  const hint=crew[k]
  hud(hint[0]+' · '+hint[1])
@@ -108,8 +111,9 @@ function collect(k,nearCover=false){
    if(sheet.open)return
    SFX.play('secret')
    if(nearCover&&!guide&&window.scrollY<innerHeight*.4&&!story.open){Harbour.set(true);store();hud('行李已集齐，夜班列车来了')}
+   else if(story.open&&current==='windows')hud('行李已集齐 · 收到夜班车票')
    else {
-    hud('行李已集齐 · 去旅行册搭夜班车')
+    hud('行李已集齐 · 去我的收藏搭夜班车')
     const invite=story.open?$('#journey .path [data-open=album]'):$('.tally')
     invite.classList.add('invite')
     setTimeout(()=>invite.classList.remove('invite'),3700)
@@ -120,31 +124,46 @@ function collect(k,nearCover=false){
 for(const b of $$('[data-relic]'))b.onclick=()=>collect(b.dataset.relic,true)
 const verbs={ferry:'鸣笛',furnace:'添一把火',radio:'发电波',whale:'跟随星鲸',treasure:'打开宝箱',lantern:'放天灯',star:'连星座',wax:'盖火漆印',letter:'寄出信件'}
 function mission(k){
- const island=islands[Pass.idx(k)],found=island&&earned.has(island[0])
+ const i=Pass.idx(k),island=islands[i],found=island&&earned.has(island[0])
  $('#place').textContent=names[k]
- $('#stationId').textContent=k==='trip'?'自由旅行':k==='trenches'?'珊瑚海 · 海底支线':island?'群岛 · 第 '+(Pass.idx(k)+1)+' 站':k==='orbit'&&earned.size===8?'八岛合奏':'沿途风景'
+ $('#stationId').textContent=k==='trenches'?'第 4 站 · 珊瑚海':island?'第 '+(i+1)+' 站':k==='orbit'&&earned.size===islands.length?'八岛合奏':k==='map'?'手册目录':'自由看景'
  const text=$('#mission'),button=$('#action')
  const need=k==='trenches'?'treasure':island?.[1]
- const next=Pass.next()
- const label=next==='orbit'?'去星轨':'去'+names[next]
- text.textContent=found?'已盖章 · '+island[4]:(tasks[k]||island?.[3]||'点一下发光的物件。')
+ text.textContent=found?'已盖章 · '+island[4]:tasks[k]||island?.[3]||'点一下发光的物件。'
+ button.classList.toggle('onward',!!found)
+ button.hidden=false
+ $('#showHint').hidden=Score.available()||k==='trip'||k==='map'
  if(island&&!found){
   button.textContent=verbs[need]
   button.onclick=()=>{
    Pass.press(need,button)
-   if(earned.has(island[0])&&!found){
+   if(earned.has(island[0])){
     const station=sequence
     button.disabled=true
     setTimeout(()=>{if(sequence===station)button.disabled=false},320)
    }
   }
+ }else if(island){
+  const next=Pass.neighbour(k,1)
+  button.textContent=(i===islands.length-1?'回到首站 · ':'下一站 · ')+names[next]
+  button.onclick=()=>wander(1)
+ }else if(k==='trip'){
+  button.textContent='加速';button.onclick=surge
+ }else if(k==='windows'){
+  const missing=Object.keys(crew).filter(id=>!items.has(id)).map(id=>crew[id][0])
+  text.textContent=missing.length?'行李 '+items.size+'/3 · '+(items.size?'还差'+missing.join('和'):'点窗台上的三件行李')+'。':'行李 3/3 · 夜班车票已收好。'
+  button.hidden=missing.length>0
+  $('#showHint').hidden=!missing.length
+  button.textContent='搭夜班车'
+  button.onclick=()=>mood('afterhours')
+ }else if(k==='map'){
+  button.textContent='文字目录';button.onclick=()=>openSheet('chapters')
+ }else if(Score.available()){
+  Score.refresh()
  }else{
-  if(k==='trip')text.textContent=earned.size===8?'八座岛都亮了，去星轨听今天的曲子。':'点列车加速，选一座岛靠站盖章。'
-  if(k==='orbit'&&!Score.available())text.textContent='自由演奏 · 集齐八枚印章可开启合奏。'
-  button.textContent=label
-  button.onclick=()=>mood(next)
+  if(k==='orbit')text.textContent='自由演奏 · 集齐八枚印章可开启合奏。'
+  button.hidden=true;button.onclick=null
  }
- if(Score.available())Score.refresh()
 }
 function mood(name,dir=1,quiet=false){
  if(!RAIL_DB.worlds[name])return
@@ -153,13 +172,17 @@ function mood(name,dir=1,quiet=false){
  sceneFrame.classList.remove('hints')
  $('#indication').classList.remove('pop','inked')
  if(story.open){
-  Deck.station(name);record.place=name;store();mission(name)
+  Deck.station(name)
+  const stop=Pass.station(name)
+  if(stop)record.lastIsland=stop
+  story.classList.toggle('chapter-picture',name==='map')
+  if(name!=='map'){record.place=name;store()}
+  mission(name)
   $('#action').disabled=true
-  $('#browse').textContent='沿途风景'
- }else $('#browse').textContent=names[name]
- $('#browse').title='选择沿途风景'
- $('#trip').textContent=story.open?(name==='trip'?'加速':'漫游'):'发车'
- $('#trip').title=story.open?(name==='trip'?'加快列车速度':'回到海上漫游'):'打开自由旅行'
+ }else{
+  $('#windowName').textContent=names[name]
+  $('#trip').title='进入'+names[name]
+ }
  Score.enter();Pass.sync()
  sceneFrame.setAttribute('aria-busy','true')
  return View.go(name,dir,quiet).then(()=>{
@@ -180,26 +203,32 @@ function reveal(delay=4000){
  highlightTime=setTimeout(()=>sceneFrame.classList.remove('hints'),delay)
 }
 function wander(dir){
+ if(!story.open||sheet.open||qr.open||Deck.blocked)return
+ const dest=Pass.neighbour(current,dir)
+ if(!dest)return
  manual=true
- mood(scenic[(Math.max(0,scenic.indexOf(current))+dir+scenic.length)%scenic.length],dir)
+ mood(dest,dir)
+}
+function goToChapter(i){
+ const title=MAPDEST[i]?.[0]
+ const row=INDEX.find(([label,path])=>label===title&&path.startsWith('index.html#'))
+ if(!row)return
+ if(guide)location.href=row[1]
+ else jump(row[1].split('#')[1])
 }
 function shownPlace(){
  const cover=$('#cover')
  if(!story.open&&cover&&cover.getBoundingClientRect().bottom>$('#bar').offsetHeight)return null
  return current
 }
-function showIsland(k){
- if(story.open)mood(k)
- else travel(k)
-}
 function surge(){Seaway.surge(calm);if(calm)View.redraw();SFX.play('horn');hud(calm?'已到下一片海':'列车加速，前往下一片海',1350)}
 function nightSwitch(){manual=true;mood(current==='afterhours'?'harbor':'afterhours');SFX.play('bell')}
-window.depart=()=>story.open?(current==='trip'?surge():mood('trip')):travel('trip')
+window.depart=()=>story.open?mood('trip'):travel('trip')
 window.onSwipe=wander
 window.onWorld=(k,i)=>{
  if(crew[k]){collect(k);return}
  if(k==='clock'){nightSwitch();return}
- if(k==='map'){showIsland(MAPDEST[i][1]);return}
+ if(k==='map'){goToChapter(i);return}
  if(k==='whale'){
   manual=true;hud('跟着星鲸向海底出发');clearTimeout(nightJob)
   nightJob=setTimeout(()=>mood('trenches'),calm?20:610);return
@@ -240,11 +269,11 @@ function closeRide(){
 for(const d of [story,sheet,qr])d.addEventListener('cancel',ev=>{ev.preventDefault();Deck.back()})
 $('#leave').onclick=Deck.back
 $('#west').onclick=()=>wander(-1);$('#east').onclick=()=>wander(1)
-$('#browse').onclick=()=>openSheet('line')
-$('#trip').onclick=()=>window.depart()
-$('#hint').onclick=()=>{
+$('#browse').onclick=()=>openSheet('map')
+$('#trip').onclick=()=>travel(current)
+$('#showHint').onclick=$('#hint').onclick=()=>{
  reveal()
- if(current==='trip'){hud('点车窗加速，左右滑动切换站点');return}
+ if(current==='trip'){hud('点车窗加速');return}
  if(Score.available()){sceneFrame.classList.remove('hints');hud('照着亮起的数字，点对应的星星或琴键');return}
  const t=islands.find(j=>j[0]===current)
  hud(tasks[current]||t?.[3]||'试试画面里发光的位置')
@@ -267,6 +296,7 @@ function select(i,quiet=false){
  $('#placename').textContent=node.dataset.label
  expected=node.dataset.scene;manual=false;mood(expected,dir,quiet)
 }
+let readingPin=null,landing=null,lastWidth=innerWidth
 function schedule(){if(!scrollTick)scrollTick=requestAnimationFrame(updateReading)}
 function updateReading(){
  scrollTick=0
@@ -275,9 +305,21 @@ function updateReading(){
  const mobile=innerWidth<=940&&!matchMedia("(max-height:550px) and (orientation:landscape)").matches,nav=$('#bar').offsetHeight
  const dock=nav+(mobile?$('aside').offsetHeight+27:24)
  document.documentElement.style.setProperty('--dock',dock+'px')
+ // A portrait viewport has the illustration above the text, a wide one beside it.
+ // On rotation keep the same section (or the explicit link that is still landing).
+ if(lastWidth!==innerWidth){
+  lastWidth=innerWidth
+  const pin=landing&&landing.until>performance.now()?landing:readingPin
+  if(pin&&pin.node.isConnected){
+   const rect=pin.node.getBoundingClientRect()
+   window.scrollTo({top:Math.max(0,scrollY+rect.top-dock+rect.height*pin.portion),behavior:'instant'})
+  }
+ }
  const eye=dock+Math.min(145,(innerHeight-dock)*.27)
  let next=Math.max(0,chapters.findLastIndex(s=>s.getBoundingClientRect().top<eye))
  if(innerHeight+scrollY>=document.documentElement.scrollHeight-8)next=chapters.length-1
+ const rect=chapters[next].getBoundingClientRect()
+ readingPin=rect.top<eye&&rect.bottom>dock?{node:chapters[next],portion:clamp((dock-rect.top)/Math.max(1,rect.height))}:null
  if(next!==selected)select(next,!routeReady)
  if(!manual){
   const small=[...chapters[next].querySelectorAll('[data-sub]')].filter(n=>n.getBoundingClientRect().top<eye).at(-1)
@@ -290,6 +332,7 @@ function jump(hash,animate=true,push=true){
  if(!dest)return false
  if(Deck.reading(()=>jump(hash,animate,push)))return true
  const section=dest.closest('section')
+ landing=section?{node:dest,portion:0,until:performance.now()+1000}:null
  if(section)select(chapters.indexOf(section),true)
  if(push&&location.hash!=='#'+encodeURIComponent(hash))history.pushState(null,'',hash==='home'?location.pathname+location.search:'#'+encodeURIComponent(hash))
  const margin=hash==='home'?0:hash==='read'?$('#bar').offsetHeight:parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dock'))||90
@@ -310,8 +353,9 @@ function navigate(){
 }
 document.addEventListener('click',e=>{
  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
- const n=e.target.closest('[data-open],[data-travel],a')
+ const n=e.target.closest('[data-open],[data-travel],[data-board],a')
  if(!n)return
+ if(n.hasAttribute('data-board')){travel(Pass.start());return}
  if(n.dataset.open){openSheet(n.dataset.open);return}
  if(n.dataset.travel){if(n.hasAttribute('data-reprise'))Score.reprise();travel(n.dataset.travel);return}
  if(n.matches('a.qr')){e.preventDefault();Deck.qr();return}
@@ -329,7 +373,10 @@ document.addEventListener('keydown',e=>{
   e.preventDefault();if(!e.repeat)$$('.hot')[Number(e.key)-1]?.click();return
  }
  if(e.key==='/'){e.preventDefault();openSheet('search')}
- if(story.open&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();wander(e.key==='ArrowRight'?1:-1)}
+ if(story.open&&Pass.station(current)&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+  e.preventDefault();wander(e.key==='ArrowRight'?1:-1)
+  if(e.target.closest('#itinerary'))$('#itinerary [aria-current]')?.focus({preventScroll:true})
+ }
 })
 for(const b of $$('nav button, .ticket, .stop'))b.addEventListener('pointerenter',()=>SFX.play('hover',stops.indexOf(b)))
 addEventListener('scroll',schedule,{passive:true});addEventListener('resize',schedule)

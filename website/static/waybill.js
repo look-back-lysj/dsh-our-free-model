@@ -83,7 +83,15 @@ const Pass=(()=>{
   return copy
  }
  const idx=k=>islands.findIndex(t=>t[0]===(k==='trenches'?'reef':k))
- const next=()=>islands.find(t=>!earned.has(t[0]))?.[0]||'orbit'
+ // Only the eight islands have a position. Scenery and collected stamps never reorder them.
+ const station=k=>islands[idx(k)]?.[0]
+ const neighbour=(k,d)=>{
+  const i=idx(k)
+  return i<0?null:islands[(i+d+islands.length)%islands.length][0]
+ }
+ const anchor=()=>station(current)&&story.open?station(current):station(record.lastIsland)||station(record.place)
+ const start=()=>scenic.includes(record.place)&&(record.place!=='trip'||record.lastIsland)?record.place:islands[0][0]
+ const hasTrip=()=>!!(record.lastIsland||scenic.includes(record.place)&&record.place!=='trip')
  function sync(){
   const rail=$('#itinerary')
   const at=idx(current)
@@ -93,23 +101,37 @@ const Pass=(()=>{
     b=el('button','station-tab')
     b.dataset.travel=k
     b.style.setProperty('--tint',gold[i])
-    b.innerHTML='<span class="ord">0'+(i+1)+'</span>'
-    b.append(seal(i,true))
+    b.innerHTML='<span class="token"><span class="ord">0'+(i+1)+'</span></span><span class="stop-label">'+names[k]+'</span>'
+    b.firstElementChild.append(seal(i,true))
     rail.append(b)
    }
    b.toggleAttribute('data-sealed',earned.has(k));b.toggleAttribute('data-now',i===at)
-   b.toggleAttribute('data-next',i!==at&&k===next())
    if(i===at)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')
-   b.ariaLabel=b.title=names[k]+(earned.has(k)?' · '+award+'，已盖章':' · 未盖章')
+   b.ariaLabel=b.title='第 '+(i+1)+' 站 · '+names[k]+(earned.has(k)?' · '+award+'，已盖章':' · 未盖章')
   })
+  $('#routeBar').hidden=at<0
+  $('#detour').hidden=at>=0
+  story.classList.toggle('scenery',at<0)
+  if(at>=0){
+   for(const [id,d] of [['west',-1],['east',1]]){
+    const b=$('#'+id),target=neighbour(current,d)
+    b.title=b.ariaLabel=(d<0?'上一站':'下一站')+' · '+names[target]
+    b.dataset.destination=target
+   }
+  }else{
+   const resume=anchor()
+   const back=$('#resumeRoute')
+   back.textContent=resume?'← 回到'+names[resume]:'去第 1 站 · '+names[islands[0][0]]
+   back.dataset.travel=resume||islands[0][0]
+  }
   const go=$('#board')
   if(go){
-   const resume=scenic.includes(record.place)&&record.place!=='trip'
-   go.dataset.travel=resume?record.place:'trip'
-   go.querySelector('span').textContent=resume?'继续旅行':'自由旅行'
-   go.title=resume?'回到'+names[record.place]:'搭乘海上列车'
+   go.dataset.travel=start()
+   go.querySelector('span').textContent=hasTrip()?'继续旅行':'开始旅行'
+   go.title=hasTrip()?'回到'+names[start()]:'从灯塔湾开始集章'
   }
-  $('#earned').textContent=earned.size+' / '+islands.length+' 枚印章'
+  $('#earned').textContent=earned.size+'/'+islands.length
+  $('#earned').ariaLabel='已收集 '+earned.size+' 枚印章，共 '+islands.length+' 枚'
  }
  function award(i){
   const n=$('#indication')
@@ -136,5 +158,5 @@ const Pass=(()=>{
    hot.click()
   }
  }
- return {idx,seal,mark,next,sync,press,award,inks,gold}
+ return {idx,seal,mark,station,neighbour,anchor,start,hasTrip,sync,press,award,inks,gold}
 })()
