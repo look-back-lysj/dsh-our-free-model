@@ -21,9 +21,13 @@ const SFX=(()=>{
   let notes=[]
   function note(hz,delay=0,vol=.06,d=.66){notes.push(['sine',hz,hz*.999,d,vol,delay],['sine',hz*2.003,hz*2,d*.57,vol*.23,delay,.005])}
   function tap(delay=0){notes.push(['noise',2450,600,.095,.14,delay,.002],['sine',237,84,.14,.10,delay,.001])}
+  const pitch=[261.63,293.66,329.63,349.23,392,440,493.88,523.25][Math.abs(n)%8]
   n=Math.abs(n)%6
   const tones=[392,440,523.25,587.33,659.25,784]
   switch(kind){
+   case 'piano':note(pitch*2,0,.085,1.08);note(pitch,0,.045,.76);break
+   case 'stamped':tap(.025);tap(.113);note(pitch*1.5,.14,.05);note(pitch*2,.23,.045,.8);break
+   case 'finale':[523.25,659.25,784,1046.5].forEach((f,i)=>note(f,.13+i*.09,.056,1.55));break
    case 'hover':note(tones[n]*2,0,.016,.16);break
    case 'punch':tap();tap(.078);note(tones[n],.105,.064);break
    case 'copy':tap();note(784,.12);note(1046,.18,.045);break

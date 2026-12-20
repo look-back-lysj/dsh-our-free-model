@@ -11,6 +11,7 @@
 <title>%%TITLE%% · 海上列车</title>
 <link rel="icon" href="art/train.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="voyage.css">
 %%HERO%%
 <script defer src="worlds.js"></script>
 <script defer src="index-data.js"></script>
@@ -18,7 +19,11 @@
 <script defer src="trip.js"></script>
 <script defer src="window.js"></script>
 <script defer src="port.js"></script>
+<script defer src="waybill.js"></script>
+<script defer src="score.js"></script>
+<script defer src="navigation.js"></script>
 <script defer src="story.js"></script>
+<script defer src="station.js"></script>
 <script defer src="desk.js"></script>
 </head>
 <body id="home">
@@ -41,7 +46,7 @@
       <button id="sound" class="ink" title="开启音效" aria-label="开启音效" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path class="off" d="M16 9l6 6m0-6-6 6"/><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
       <button id="motion" class="ink" aria-label="暂停动画" aria-pressed="false" title="暂停动画"><svg viewBox="0 0 24 24"><path class="off" d="M7 5h2v14H7zM15 5h2v14h-2z"/><path class="on" d="M7 4l12 8L7 20Z"/></svg></button>
       <a class="out desk" href="%%GITHUB%%" target="_blank" rel="noopener">GitHub <span>↗</span></a>
-      <button class="ink phone" id="navToggle" aria-controls="links" aria-expanded="false" aria-label="导航菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <button class="hall-button" id="navToggle" data-open="hall" aria-haspopup="dialog" aria-controls="sheet" aria-expanded="false" aria-label="打开候车厅菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>候车厅</button>
     </div>
   </nav>
 </header>
@@ -86,22 +91,28 @@
   <div class="cabin">
     <div class="railhead">
       <button id="leave"><span>←</span> 返回<span class="desk">阅读</span></button>
-      <div class="mid"><img src="art/train.png" alt=""> 海上列车</div>
+      <button class="mid" data-open="hall" aria-haspopup="dialog" aria-label="打开候车厅菜单"><img src="art/train.png" alt=""> 候车厅</button>
       <div class="tools"><button id="cabSound" aria-pressed="false">音效关</button><button id="cabMotion">暂停</button></div>
     </div>
-    <div class="titlebar"><div><span id="stationId"></span><h2 id="place"></h2></div><div class="badge"><img src="art/ticket.png" alt=""><output id="earned"></output></div></div>
+    <div class="titlebar"><div><span id="stationId"></span><h2 id="place"></h2></div>
+      <div id="itinerary" role="group" aria-label="群岛车票，选择一站直接前往"></div>
+      <div class="badge"><img src="art/ticket.png" alt=""><output id="earned"></output></div></div>
     <div id="coach"></div>
-    <div class="task"><span id="mission"></span><button id="action"></button></div>
+    <div id="score" hidden>
+      <div class="scoreTop"><span id="songTitle"></span><div id="phrase" aria-label="今日旋律"></div><button id="replay" type="button">听一遍</button></div>
+      <div id="keys" role="group" aria-label="星轨琴键，键盘数字 1 至 8 可演奏"></div>
+    </div>
+    <div class="task"><span id="mission" aria-live="polite"></span><button id="action"></button></div>
     <div class="path">
       <button data-open="map"><img src="art/map.png" alt="">群岛地图</button>
       <button data-open="album"><img src="art/ticket.png" alt="">旅行册</button>
       <button id="postcard"><img src="art/letter.png" alt="">存明信片</button>
-      <button id="share"><img src="art/flag.png" alt="">分享本站</button>
+      <button id="share"><img src="art/flag.png" alt="">分享此站</button>
     </div>
   </div>
 </dialog>
 <dialog id="sheet" aria-labelledby="sheetTitle">
-  <div class="sheet-top"><img id="sheetIcon" src="art/map.png" alt=""><h2 id="sheetTitle">地图</h2><button id="closeSheet" aria-label="关闭">×</button></div>
+  <div class="sheet-top"><button type="button" id="backSheet" title="返回上一页" aria-label="返回上一页" hidden>←</button><img id="sheetIcon" src="art/map.png" alt=""><h2 id="sheetTitle">地图</h2><button id="closeSheet" aria-label="关闭">×</button></div>
   <div id="inside"></div><div id="sheetMessage" role="status"></div>
 </dialog>
 <dialog id="qr"><button type="button" aria-label="关闭二维码">×</button><img loading="lazy" decoding="async" alt="OFM 技术交流 5 群二维码" src="docs/images/qq-group-1128964440.png"></dialog>

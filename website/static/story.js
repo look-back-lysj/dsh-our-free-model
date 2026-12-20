@@ -21,19 +21,19 @@ const crew={bag:['猫耳包','Ebony-Vinyl'],hat:['紫羽帽','zixin947'],cup:['�
 const say={ferry:'渡轮出港',crate:'箱子里有一把金币',radio:'山那边发来了回音',wheel:'传动轮转起来了',furnace:'锅炉点火',gate:'鱼群跃过了水闸',wax:'火漆印已盖好',letter:'纸飞机飞出海港',lantern:'放飞一盏天灯',bottle:'漂流瓶里是一封海上的信',book:'书里夹着一片金叶',jelly:'水母亮起了小灯',star:'星星发出了和声',bell:'发车铃响了',beacon:'灯塔亮了',treasure:'你找到了海底宝藏'}
 const key='ofm:searail:v1'
 let saveOK=true
-function loadRecord(){try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{saveOK=false;return {}}}
+function loadRecord(){try{const value=JSON.parse(localStorage.getItem(key)||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{saveOK=false;return {}}}
 const record=loadRecord(),items=new Set(Object.keys(crew).filter(k=>record.items?.includes?.(k))),earned=new Set(islands.map(x=>x[0]).filter(k=>record.earned?.includes?.(k)))
 let userSound=false,expected=first,current=first,selected=-1,manual=false,scrollTick=0,nightJob,highlightTime,unlockTime
 let returnSpot=0,returnScene=first,lastFocus=null,sequence=0,routeReady=false
 function store(){
- try{localStorage.setItem(key,JSON.stringify({items:[...items],earned:[...earned],night:guide?!!record.night:Harbour.dark,place:record.place||'trip',calm}))}
+ try{localStorage.setItem(key,JSON.stringify({items:[...items],earned:[...earned],song:record.song,night:guide?!!record.night:Harbour.dark,place:record.place||'trip',calm}))}
  catch{saveOK=false}
 }
 function hud(msg,delay=2300){
  const frame=story.open||(!sheet.open&&sceneFrame.getBoundingClientRect().top>=0&&sceneFrame.getBoundingClientRect().bottom<innerHeight)
  const n=frame&&!sheet.open?$('#indication'):sheet.open?$('#sheetMessage'):$('#toast')
  if(!n)return
- n.textContent=msg;n.classList.remove('pop');void n.offsetWidth;n.classList.add('pop')
+ n.textContent=msg;n.classList.remove('pop','inked');void n.offsetWidth;n.classList.add('pop')
  clearTimeout(n.timer);n.timer=setTimeout(()=>n.classList.remove('pop'),delay)
 }
 function crumbs(n,x,y,color='#ffd58b'){
@@ -59,6 +59,7 @@ function preferSound(){
  $('#sound').title=$('#sound').ariaLabel=userSound?'关闭音效':'开启音效'
  $('#cabSound').textContent=userSound?'音效开':'音效关'
  if(userSound)SFX.play('bell')
+ Score.refresh()
  hud(userSound?'音效已开启':'音效已关闭')
 }
 function setCalm(value,persist=true){
@@ -67,6 +68,7 @@ function setCalm(value,persist=true){
  p.setAttribute('aria-pressed',String(calm));p.title=p.ariaLabel=calm?'恢复动画':'暂停动画'
  $('#cabMotion').textContent=calm?'播放':'暂停'
  if(routeReady)View.redraw()
+ if(persist){Score.stop();Score.refresh()}
  Harbour.paint()
  if(persist)store()
 }
@@ -91,7 +93,7 @@ function syncAlbum(){
  })
  $$('.hot').forEach(btn=>btn.toggleAttribute('data-found',items.has(btn.dataset.hit)))
  if($('#cabCount'))$('#cabCount').textContent=items.size+' / 3'
- $('#earned').textContent=earned.size+' / '+islands.length+' 枚印章'
+ Pass.sync()
  $$('.tally').forEach(el=>el.classList.toggle('new',items.size>0||earned.size>0))
 }
 function collect(k,nearCover=false){
@@ -106,41 +108,71 @@ function collect(k,nearCover=false){
    if(sheet.open)return
    SFX.play('secret')
    if(nearCover&&!guide&&window.scrollY<innerHeight*.4&&!story.open){Harbour.set(true);store();hud('行李已集齐，夜班列车来了')}
-   else if(story.open){mood('afterhours');hud('三件行李已到站 · 夜班列车来了')}
-   else hud('行李已集齐，旅行册里可以搭上夜班车')
+   else {
+    hud('行李已集齐 · 去旅行册搭夜班车')
+    const invite=story.open?$('#journey .path [data-open=album]'):$('.tally')
+    invite.classList.add('invite')
+    setTimeout(()=>invite.classList.remove('invite'),3700)
+   }
   },calm?250:1680)
  }
 }
 for(const b of $$('[data-relic]'))b.onclick=()=>collect(b.dataset.relic,true)
+const verbs={ferry:'鸣笛',furnace:'添一把火',radio:'发电波',whale:'跟随星鲸',treasure:'打开宝箱',lantern:'放天灯',star:'连星座',wax:'盖火漆印',letter:'寄出信件'}
 function mission(k){
- const loc=k==='trenches'?'reef':k,t=islands.find(a=>a[0]===loc)
+ const island=islands[Pass.idx(k)],found=island&&earned.has(island[0])
  $('#place').textContent=names[k]
- $('#stationId').textContent=k==='trip'?'∞  自由旅行':'第 '+String(scenic.indexOf(k)).padStart(2,'0')+' 站'
- const got=earned.has(loc)
- $('#mission').textContent=got&&t?'已盖章 · '+t[4]:(tasks[k]||t?.[3]||'点击站内的物品。')
- const hint=$('#action')
- hint.textContent=k==='trip'?'加速':(got&&t?'下一座岛':'下一站')
- hint.onclick=()=>k==='trip'?surge():(got&&t?nextIsland():wander(1))
-}
-function nextIsland(){
- const dest=islands.find(i=>!earned.has(i[0]))
- if(dest)mood(dest[0]);else openSheet('album')
+ $('#stationId').textContent=k==='trip'?'自由旅行':k==='trenches'?'珊瑚海 · 海底支线':island?'群岛 · 第 '+(Pass.idx(k)+1)+' 站':k==='orbit'&&earned.size===8?'八岛合奏':'沿途风景'
+ const text=$('#mission'),button=$('#action')
+ const need=k==='trenches'?'treasure':island?.[1]
+ const next=Pass.next()
+ const label=next==='orbit'?'去星轨':'去'+names[next]
+ text.textContent=found?'已盖章 · '+island[4]:(tasks[k]||island?.[3]||'点一下发光的物件。')
+ if(island&&!found){
+  button.textContent=verbs[need]
+  button.onclick=()=>{
+   Pass.press(need,button)
+   if(earned.has(island[0])&&!found){
+    const station=sequence
+    button.disabled=true
+    setTimeout(()=>{if(sequence===station)button.disabled=false},320)
+   }
+  }
+ }else{
+  if(k==='trip')text.textContent=earned.size===8?'八座岛都亮了，去星轨听今天的曲子。':'点列车加速，选一座岛靠站盖章。'
+  if(k==='orbit'&&!Score.available())text.textContent='自由演奏 · 集齐八枚印章可开启合奏。'
+  button.textContent=label
+  button.onclick=()=>mood(next)
+ }
+ if(Score.available())Score.refresh()
 }
 function mood(name,dir=1,quiet=false){
  if(!RAIL_DB.worlds[name])return
  const token=++sequence
- clearTimeout(nightJob);current=name
+ clearTimeout(nightJob);clearTimeout(unlockTime);current=name
  sceneFrame.classList.remove('hints')
- $('#indication').classList.remove('pop')
- if(story.open){record.place=name;store();mission(name)}
- $('#browse').textContent=names[name]
- $('#trip').textContent=story.open?(name==='trip'?'到站':'漫游'):'发车'
- $('#trip').title=story.open?(name==='trip'?'前往下一座岛':'进入海上漫游'):'打开自由旅行'
+ $('#indication').classList.remove('pop','inked')
+ if(story.open){
+  Deck.station(name);record.place=name;store();mission(name)
+  $('#action').disabled=true
+  $('#browse').textContent='沿途风景'
+ }else $('#browse').textContent=names[name]
+ $('#browse').title='选择沿途风景'
+ $('#trip').textContent=story.open?(name==='trip'?'加速':'漫游'):'发车'
+ $('#trip').title=story.open?(name==='trip'?'加快列车速度':'回到海上漫游'):'打开自由旅行'
+ Score.enter();Pass.sync()
+ sceneFrame.setAttribute('aria-busy','true')
  return View.go(name,dir,quiet).then(()=>{
   if(token!==sequence)return
-  routeReady=true;sceneFrame.dataset.scene=name
+  routeReady=true;sceneFrame.dataset.scene=name;$('#action').disabled=false
+  sceneFrame.setAttribute('aria-busy','false')
   $('#glass').ariaLabel=names[name];syncAlbum();if(calm)View.redraw()
-  if(!calm&&story.open&&name!=='trip')reveal(2000)
+  if(!calm&&story.open&&name!=='trip'&&name!=='orbit')reveal(1920)
+  Score.refresh()
+ }).catch(()=>{
+  if(token!==sequence)return
+  sceneFrame.setAttribute('aria-busy','false')
+  hud('风景未载入，请重新选择车站')
  })
 }
 function reveal(delay=4000){
@@ -151,13 +183,18 @@ function wander(dir){
  manual=true
  mood(scenic[(Math.max(0,scenic.indexOf(current))+dir+scenic.length)%scenic.length],dir)
 }
+function shownPlace(){
+ const cover=$('#cover')
+ if(!story.open&&cover&&cover.getBoundingClientRect().bottom>$('#bar').offsetHeight)return null
+ return current
+}
 function showIsland(k){
  if(story.open)mood(k)
  else travel(k)
 }
-function surge(){Seaway.surge(calm);View.redraw();SFX.play('horn');hud('列车加速，前往下一片海')}
+function surge(){Seaway.surge(calm);if(calm)View.redraw();SFX.play('horn');hud(calm?'已到下一片海':'列车加速，前往下一片海',1350)}
 function nightSwitch(){manual=true;mood(current==='afterhours'?'harbor':'afterhours');SFX.play('bell')}
-window.depart=()=>story.open?(current==='trip'?nextIsland():mood('trip')):travel('trip')
+window.depart=()=>story.open?(current==='trip'?surge():mood('trip')):travel('trip')
 window.onSwipe=wander
 window.onWorld=(k,i)=>{
  if(crew[k]){collect(k);return}
@@ -169,43 +206,46 @@ window.onWorld=(k,i)=>{
  }
  const island=islands.find(([w,req])=>k==='treasure'&&w==='reef'||w===current&&req===k)
  if(island&&!earned.has(island[0])){
-  earned.add(island[0]);store();syncAlbum();mission(current);SFX.play('secret')
-  hud('盖章 · '+island[4]);around($('#earned'),'#ffd88c')
-  if(earned.size===islands.length){
-   clearTimeout(unlockTime);unlockTime=setTimeout(()=>{if(!sheet.open)openSheet('festival')},1700)
+  earned.add(island[0]);store();syncAlbum()
+  if(story.open)mission(current)
+  Pass.award(islands.indexOf(island))
+  if(earned.size===islands.length&&story.open){
+   clearTimeout(unlockTime);unlockTime=setTimeout(()=>{if(!sheet.open&&!qr.open&&!document.hidden)openSheet('festival')},1700)
   }
  }else if(say[k])hud(say[k])
 }
-function travel(k='trip'){
- if(!scenic.includes(k))k='trip'
- if(sheet.open)sheet.close()
+function travel(k='trip'){Deck.ride(scenic.includes(k)?k:'trip')}
+function showRide(k){
  if(!story.open){
   lastFocus=document.activeElement;returnScene=current;returnSpot=scrollY
+  seat.style.minHeight=seat.offsetHeight+'px'
   story.prepend($('#dusk'))
   $('#coach').append(sceneFrame)
-  story.showModal();$('#leave').focus({preventScroll:true})
+  story.showModal();story.scrollTop=0
+  $('#leave').focus({preventScroll:true})
  }
  manual=true;mood(k,1,true);SFX.play(k==='trip'?'horn':'open')
 }
-function leave(){
+function closeRide(){
  if(!story.open)return
+ Score.stop()
  clearTimeout(nightJob);clearTimeout(unlockTime);story.close()
  document.body.prepend($('#dusk'))
- seat.append(sceneFrame)
+ seat.append(sceneFrame);seat.style.removeProperty('min-height')
  manual=false;mood(returnScene,-1,true);SFX.play('close')
- window.scrollTo(0,returnSpot)
- if(location.hash.startsWith('#ride-'))history.replaceState(null,'',location.pathname+location.search)
+ window.scrollTo({top:returnSpot,behavior:'instant'})
  if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true})
  schedule()
 }
-story.addEventListener('cancel',ev=>{ev.preventDefault();leave()})
-$('#leave').onclick=leave
+for(const d of [story,sheet,qr])d.addEventListener('cancel',ev=>{ev.preventDefault();Deck.back()})
+$('#leave').onclick=Deck.back
 $('#west').onclick=()=>wander(-1);$('#east').onclick=()=>wander(1)
-$('#browse').onclick=()=>openSheet('map')
+$('#browse').onclick=()=>openSheet('line')
 $('#trip').onclick=()=>window.depart()
 $('#hint').onclick=()=>{
  reveal()
  if(current==='trip'){hud('点车窗加速，左右滑动切换站点');return}
+ if(Score.available()){sceneFrame.classList.remove('hints');hud('照着亮起的数字，点对应的星星或琴键');return}
  const t=islands.find(j=>j[0]===current)
  hud(tasks[current]||t?.[3]||'试试画面里发光的位置')
 }
@@ -248,8 +288,7 @@ function updateReading(){
 function jump(hash,animate=true,push=true){
  const dest=document.getElementById(hash)
  if(!dest)return false
- if(sheet.open)sheet.close()
- if(story.open)leave()
+ if(Deck.reading(()=>jump(hash,animate,push)))return true
  const section=dest.closest('section')
  if(section)select(chapters.indexOf(section),true)
  if(push&&location.hash!=='#'+encodeURIComponent(hash))history.pushState(null,'',hash==='home'?location.pathname+location.search:'#'+encodeURIComponent(hash))
@@ -262,41 +301,39 @@ function jump(hash,animate=true,push=true){
 function navigate(){
  let hash
  try{hash=decodeURIComponent(location.hash.slice(1))||'home'}catch{return}
- if(hash.startsWith('ride-')&&scenic.includes(hash.slice(5)))travel(hash.slice(5))
- else if(['start','album','demo','map','search'].includes(hash))openSheet(hash)
+ if(hash.startsWith('ride-')&&scenic.includes(hash.slice(5))){
+  history.replaceState(null,'',location.pathname+location.search);travel(hash.slice(5))
+ }else if(['start','album','demo','map','search','line'].includes(hash)){
+  history.replaceState(null,'',location.pathname+location.search);openSheet(hash)
+ }
  else jump(hash,false,false)
 }
-function menu(v){
- document.body.classList.toggle('menu',v)
- $('#navToggle').setAttribute('aria-expanded',String(v))
-}
-$('#navToggle').onclick=e=>{e.stopPropagation();menu(!document.body.classList.contains('menu'))}
 document.addEventListener('click',e=>{
- if(!e.target.closest('#navToggle'))menu(false)
  if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
  const n=e.target.closest('[data-open],[data-travel],a')
  if(!n)return
  if(n.dataset.open){openSheet(n.dataset.open);return}
- if(n.dataset.travel){travel(n.dataset.travel);return}
- if(n.matches('a.qr')){e.preventDefault();qr.showModal();return}
+ if(n.dataset.travel){if(n.hasAttribute('data-reprise'))Score.reprise();travel(n.dataset.travel);return}
+ if(n.matches('a.qr')){e.preventDefault();Deck.qr();return}
  const h=n.getAttribute('href')||''
  if(h.startsWith('#')&&document.getElementById(decodeURIComponent(h.slice(1)))){
   e.preventDefault();SFX.play('open')
   jump(decodeURIComponent(h.slice(1)))
  }
 })
-$('#qr button').onclick=()=>qr.close()
-for(const dlg of [qr,sheet])dlg.onclick=e=>{if(e.target===dlg&&(!dlg.matches(':hover')||e.clientX<dlg.getBoundingClientRect().left||e.clientX>dlg.getBoundingClientRect().right||e.clientY<dlg.getBoundingClientRect().top||e.clientY>dlg.getBoundingClientRect().bottom))dlg.close()}
+$('#qr button').onclick=Deck.back
+for(const dlg of [qr,sheet])dlg.onclick=e=>{if(e.target===dlg&&(!dlg.matches(':hover')||e.clientX<dlg.getBoundingClientRect().left||e.clientX>dlg.getBoundingClientRect().right||e.clientY<dlg.getBoundingClientRect().top||e.clientY>dlg.getBoundingClientRect().bottom))Deck.back()}
 document.addEventListener('keydown',e=>{
- if(e.ctrlKey||e.metaKey||e.altKey||sheet.open||qr.open||e.target.matches('input,textarea,select'))return
+ if(e.ctrlKey||e.metaKey||e.altKey||sheet.open||qr.open||Deck.blocked||e.target.matches('input,textarea,select'))return
+ if(story.open&&current==='orbit'&&/^[1-8]$/.test(e.key)){
+  e.preventDefault();if(!e.repeat)$$('.hot')[Number(e.key)-1]?.click();return
+ }
  if(e.key==='/'){e.preventDefault();openSheet('search')}
- if(e.key==='Escape')menu(false)
  if(story.open&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();wander(e.key==='ArrowRight'?1:-1)}
 })
 for(const b of $$('nav button, .ticket, .stop'))b.addEventListener('pointerenter',()=>SFX.play('hover',stops.indexOf(b)))
 addEventListener('scroll',schedule,{passive:true});addEventListener('resize',schedule)
 new ResizeObserver(schedule).observe($('#ride'))
-addEventListener('popstate',navigate)
 function copyButton(block,text,button,wrapper){
  let time
  button.onclick=async()=>{
@@ -337,4 +374,4 @@ for(const img of $$('img[src*="api.star-history"]')){
 }
 
 setCalm(reduce.matches||!!record.calm,false);syncAlbum();updateReading()
-addEventListener('load',()=>{updateReading();if(location.hash)navigate()},{once:true})
+addEventListener('load',()=>{updateReading();if(location.hash&&!story.open&&!sheet.open)navigate()},{once:true})

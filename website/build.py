@@ -3,6 +3,7 @@ come from the repository's two Markdown entry points at build time."""
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, unquote
 from html import escape
+from hashlib import sha256
 from bs4 import BeautifulSoup, Comment
 from cmarkgfm import github_flavored_markdown_to_html, Options
 from collections import Counter
@@ -224,6 +225,10 @@ def produce(repo_dir,public,repo):
     if Counter(shown_cmds)!=Counter(source_cmds):raise ValueError('Commands changed')
     (out/'index-data.js').write_text('const INDEX='+js(searches)+';\nconst RELEASE='+js(release)+';\n','utf8')
     (out/'.nojekyll').write_text('','utf8')
+    # Links opened from the hall are not present until its dialog is rendered.
+    for asset in ('hall.webp','islands.webp','festival.svg'):
+        if not (out/'art'/asset).is_file():
+            raise ValueError('Missing station artwork: '+asset)
     # All routes and local assets must work from a GitHub project subdirectory.
     loaded={n:BeautifulSoup((out/n).read_text('utf8'),'html5lib') for n in PAGES.values()}
     for n,tree in loaded.items():
@@ -235,6 +240,15 @@ def produce(repo_dir,public,repo):
             path,_,fragment=unquote(u).partition('#')
             if path and (path.startswith('/') or '..' in path or not (out/path).is_file()):raise ValueError((n,u))
             if fragment and (path or n) in loaded and not loaded[path or n].find(id=fragment):raise ValueError((n,u))
+    # Keep existing visits from combining old controls with new scripts after a release.
+    versions={f.name:sha256(f.read_text('utf8').encode('utf8')).hexdigest()[:12]
+              for f in out.iterdir() if f.suffix in {'.css','.js'}}
+    for n in PAGES.values():
+        html=(out/n).read_text('utf8')
+        for asset,token in versions.items():
+            attr='src' if asset.endswith('.js') else 'href'
+            html=html.replace(f'{attr}="{asset}"',f'{attr}="{asset}?v={token}"')
+        (out/n).write_text(html,'utf8')
     print(f'OFM {v} | {len(searches)} chapters | {len(source_cmds)} command blocks | {len(data["worlds"])} scenes')
 if __name__=='__main__':
     p=argparse.ArgumentParser()

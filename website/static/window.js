@@ -65,7 +65,11 @@ const View=(()=>{
   const b=item.b,r=item.z,rx=reactions[k],progress=rx?clamp((now-rx)/.56):1
   if(k==='whale'&&!calm){u+=Math.sin(s*.37)*11;v+=Math.cos(s*.6)*4}
   if(k==='letter'&&reactions.letter&&now-reactions.letter<2.5){u=-((now-reactions.letter)*140);v=-Math.sin((now-reactions.letter)*1.2)*78;angle=-10}
-  if(progress<1&&!calm){v-=Math.sin(progress*Math.PI)*5;angle+=Math.sin(progress*TAU)*8}
+  if(progress<1&&!calm&&k!=='ferry'){v-=Math.sin(progress*Math.PI)*5;angle+=Math.sin(progress*TAU)*8}
+  if(k==='ferry'&&rx&&!calm){
+   const passage=clamp((now-rx)/3)
+   u+=Math.sin(passage*Math.PI)*17;v+=Math.sin(passage*TAU*2)*1.35;angle+=Math.sin(passage*TAU)*1.8
+  }
   const x=Math.round(item.x+u+r*(dx+travel)),y=Math.round(item.y+v+r*dy)
   ctx.globalAlpha=clamp(a)
   if(angle!==0){ctx.save();ctx.translate(x+(b.width>>1),y+(b.height>>1));ctx.rotate(angle*Math.PI/180);ctx.drawImage(b,-(b.width>>1),-(b.height>>1));ctx.restore()}
@@ -81,7 +85,7 @@ const View=(()=>{
   }
   if(particles.length>310)particles.splice(0,particles.length-310)
  }
- function motif(k,x,y,d=1.65,idx=0){if(!calm)motifs.push({k,x,y,d,i:idx,start:now})}
+ function motif(k,x,y,d=1.65,idx=0){if(!calm){motifs.push({k,x,y,d,i:idx,start:now});if(motifs.length>54)motifs.shift()}}
  function paintPic(ctx,i,x,y,ang=0,scale=1,alpha=1){
   const b=sprites[i];if(!b?.naturalWidth)return
   ctx.save();ctx.globalAlpha=clamp(alpha);ctx.translate(Math.round(x),Math.round(y))
@@ -123,7 +127,7 @@ const View=(()=>{
      if(j%2===0)g.fillRect(px-1,py-1,3,3)}
     g.stroke();g.restore()
    }else if(k==='gift'){
-    paintPic(g,'fx-'+['star','heart','ticket','coin','feather','gear','cloud','fish'][i%8],x+(i-3.5)*28*u,y-Math.sin(u*3)*92+u*10,Math.sin(i+t)*.4,.7,fade)
+    paintPic(g,'fx-'+['star','heart','ticket','coin','feather','gear2','cloud','fish'][i%8],x+(i-3.5)*28*u,y-Math.sin(u*3)*92+u*10,Math.sin(i+t)*.4,.7,fade)
    }else if(k==='letter'){
     paintPic(g,'paperplane',x-364*u,y-109*sin(u*3)-27*u,.22*cos(t*4),1,fade)
    }else if(k==='lights'){
@@ -137,6 +141,63 @@ const View=(()=>{
     const a=u*TAU-Math.PI*.85;g.translate(x,y);g.rotate(a)
     const grad=g.createLinearGradient(0,0,180,0);grad.addColorStop(0,'#fffce5');grad.addColorStop(1,'#f8dc8300');g.fillStyle=grad
     g.beginPath();g.moveTo(0,0);g.lineTo(215,-48);g.lineTo(215,48);g.fill();g.restore()
+   }else if(k==='wake'){
+    for(let j=0;j<66;j++){
+     const r=(j*1.31+t*.55)%1
+     const a=x-49-r*68+12*sin(3*u)+5*sin(j*1.3)
+     g.globalAlpha=fade*(1-r)*.82
+     g.fillStyle=j%4?'#fff1b5':'#abffef'
+     g.fillRect(a|0,(y+r*(3+j%15)+1.4*sin(j+6*t))|0,2+j%6,1)
+    }
+    g.globalAlpha=1
+   }else if(k==='puff'){
+    for(let j=0;j<12;j++){
+     let r=(u-j*.042)*1.9
+     if(r<0||r>1)continue
+     const px=x-r*r*51+sin(j*7+r*9)*4,py=y-r*65
+     for(let h=0;h<3;h++){
+      const size=~~((3+h)*(1+r*1.75))
+      g.fillStyle=['#b192ac','#ffe2c7','#fff6d4'][h]
+      g.globalAlpha=fade*(1-r)*.87
+      g.fillRect((px-3*h)|0,(py+2*h)|0,size,size)
+     }
+    }
+    g.globalAlpha=1
+   }else if(k==='radio'){
+    for(let j=0;j<4;j++){
+     const wave=u*1.75-j*.24
+     if(wave<=0||wave>=1)continue
+     g.globalAlpha=(1-wave)*.93
+     g.fillStyle=j%2?'#a8ffed':'#ffed97'
+     for(let side of [-1,1])for(let m=-18;m<=18;m++){
+      const angle=m*.046
+      g.fillRect((x+side*(11+wave*78)*cos(angle))|0,(y+2+(11+wave*78)*sin(angle))|0,2,2)
+     }
+    }
+    g.globalAlpha=1
+   }else if(k==='constellation'){
+    const pts=[[217,28],[196,15],[183,36],[160,41],[136,65],[101,53],[91,26]]
+    g.save();g.globalAlpha=fade;g.strokeStyle='#ffe0a0';g.fillStyle='#ffffd2';g.lineWidth=1
+    let span=clamp(u*2.6)*(pts.length-1)
+    for(let j=0;j<pts.length&&j<=span;j++){
+     const [a,b]=pts[j]
+     g.fillRect(a-1,b-3,2,6);g.fillRect(a-3,b-1,6,2)
+     if(j+1>=pts.length)break
+     const [c,d]=pts[j+1],t=clamp(span-j)
+     g.beginPath();g.moveTo(a,b);g.lineTo(a+(c-a)*t,b+(d-b)*t);g.stroke()
+    }
+    g.restore()
+   }else if(k==='echo'){
+    g.save();g.globalAlpha=fade*(1-u)
+    g.lineWidth=1.5;g.strokeStyle=['#ffcf82','#a0ffe8','#fbb4dc'][i%3]
+    g.beginPath();g.arc(x,y,6+u*26,0,TAU);g.stroke()
+    g.fillStyle='#fffdcc';g.fillRect(x-1,y-8,2,16);g.fillRect(x-8,y-1,16,2);g.restore()
+   }else if(k==='seal'){
+    const a=Pass.mark(6)
+    const size=~~(35+clamp(1-u*5)*36)
+    g.globalAlpha=fade
+    g.fillStyle='#ffe2b5';g.fillRect(x-24,y-42,48,43)
+    g.drawImage(a,~~(x-size/2),~~(y-size/2-21),size,size);g.globalAlpha=1
    }else if(k==='stamp'){
     paintPic(g,'fx-'+i,x+sin(u*6)*4,y-35*u,Math.sin(t*4)*.15,1,fade)
    }
@@ -146,6 +207,7 @@ const View=(()=>{
  function frame(ts){
   now=ts/1000;let dt=clamp(now-prior,0,.12);if(dt<.014&&!calm)return;prior=now
   if(!live||document.hidden)return
+  if(!calm&&document.querySelector('#sheet[open],#qr[open]'))return
   if(!calm && !document.querySelector('#journey[open]') && document.querySelector('#cover') && window.scrollY+window.innerHeight<document.querySelector('#ride').offsetTop-64){ background(now);return }
   if(!calm){age+=dt;acc*=Math.exp(-dt*1.72);accum+=dt*acc}
   const travel=pan?clamp((now-pan.at)/pan.d):1
@@ -188,6 +250,13 @@ const View=(()=>{
    const btn=el('button','hot');btn.title=labels[t.key]||t.key;btn.setAttribute('aria-label',btn.title);btn.dataset.hit=t.key
    btn.style.cssText='left:'+t.x/w*100+'%;top:'+t.y/h*100+'%;width:'+t.r*2/w*100+'%;height:'+t.r*2/h*100+'%;--delay:-'+i*.61+'s'
    if(t.key==='map')btn.title=btn.ariaLabel=MAPDEST[i][0]
+   if(t.key==='ferry'){
+    btn.style.width='24%';btn.style.left=(key==='haven'?286:193)/w*100+'%'
+   }
+   if(t.key==='whale'){btn.style.left='49%';btn.style.width='29%';btn.style.height='35%'}
+   if(t.key==='star'&&key==='orbit'){
+    btn.style.setProperty('--tone',Pass.gold[i]);btn.title=btn.ariaLabel='第 '+(i+1)+' 颗星'
+   }
    btn.onpointerenter=()=>{hover=t;SFX.play('hover',i)};btn.onpointerleave=()=>{if(hover===t)hover=null}
    btn.onfocus=()=>hover=t;btn.onblur=()=>hover=null
    btn.onclick=e=>{if(performance.now()<deny)return;e.stopPropagation();interact(t,i);btn.classList.remove('touched');void btn.offsetWidth;btn.classList.add('touched')}
@@ -220,7 +289,10 @@ const View=(()=>{
 
  }
  function interact(t,i){
-  const {x,y,key:k}=t;reactions[k]=now;spark(x,y,'sun',16)
+  if(sceneFrame.dataset.scene!==current||key!==current||sheet.open||qr.open)return
+  const {x,y,key:k}=t
+  if(k==='star'&&key==='orbit'&&Score.available()){Score.note(i);return}
+  reactions[k]=now;spark(x,y,'sun',16)
   let sound='bell'
   if(k==='bag'){motif('cat',x,y,3.7);sound='purr'}
   else if(k==='hat'){for(let j=0;j<6;j++)motif('bird',x,y,3.8+j*.14,j);spark(x,y,'petal',35);sound='wind'}
@@ -232,10 +304,17 @@ const View=(()=>{
   else if(k==='letter'||k==='bottle'||k==='book'){motif('letter',x,y,2.4);sound='wind'}
   else if(k==='lantern'){for(let j=-2;j<4;j++)motif('lights',x,212,3.1+j*.31,j)}
   else if(k==='beacon'){motif('beacon',x,y,2.4)}
-  else if(k==='star'){motif('stars',x,y+30,2.2);sound='note'}
-  else if(k==='treasure'||k==='crate'||k==='wax'){for(let j=0;j<8;j++)motif('gift',x,y,2,j);sound='secret'}
-  else if(k==='radio'){motif('beacon',x,y,2);sound='bell'}
-  else if(k==='furnace'||k==='wheel'||k==='ferry'){acc=8;sound='horn';spark(x,y,'sun',42)}
+  else if(k==='star'){if(key==='north')motif('constellation',x,y,3);else motif('echo',x,y,.86,i);sound=key==='orbit'?'piano':'note'}
+  else if(k==='wax'){motif('seal',x,y,1.8);sound='punch'}
+  else if(k==='treasure'||k==='crate'){for(let j=0;j<8;j++)motif('gift',x,y,2,j);sound='secret'}
+  else if(k==='radio'){motif('radio',x,y,2.9);sound='bell'}
+  else if(k==='ferry'){
+   const start=key==='haven'?286:193
+   motif('wake',start,y+29,3);motif('puff',start-20,y-19,2.1);sound='horn'
+  }else if(k==='furnace'||k==='wheel'){
+   acc=8;sound='horn';spark(x,y,'sun',42)
+   if(k==='furnace')motif('puff',x,y-11,3.5)
+  }
   SFX.play(sound,i)
   window.onWorld?.(k,i)
  }
@@ -261,7 +340,7 @@ const View=(()=>{
  c.addEventListener('click',e=>{
   if(performance.now()<deny)return
   const {x,y}=pos(e)
-  if(key==='trip'){Seaway.surge(calm);if(calm)redraw();SFX.play('horn');spark(x,y,'petal',32);return}
+  if(key==='trip'){surge();spark(x,y,'petal',32);return}
   if(y>145&&y<188&&['harbor','afterhours'].includes(key)){window.depart();return}
   if(y>144&&y<188&&['lanterns','locks'].includes(key)){acc=7;SFX.play('horn')}
   else SFX.play(y<130?'note':'splash',Math.floor(x/55))
@@ -277,11 +356,32 @@ const View=(()=>{
   spark(x,168,'sun',6);motif('lights',x,166,3.8)
   SFX.play('hover',index%6)
  }
+ function strike(i){
+  const pt=db.orbit.hot[i]
+  if(pt&&key==='orbit'){motif('echo',pt.x,pt.y,.91,i);spark(pt.x,pt.y,'sun',10)}
+ }
+ function chorus(){
+  if(key!=='orbit')return
+  db.orbit.hot.forEach((pt,i)=>{strike(i);motif('lights',pt.x,209,3+i*.17)})
+ }
+ async function preview(k,b){
+  const layers=await load(k).ready
+  if(!b.isConnected)return
+  const ctx=b.getContext('2d')
+  ctx.scale(b.width/w,b.height/h)
+  if(k==='trip'){Seaway.draw(ctx,0,true);return}
+  ctx.fillStyle='#151b36';ctx.fillRect(0,0,w,h)
+  for(const layer of layers){
+   const [,u,v,a]=sample(layer,.36)
+   if(a<.05)continue
+   ctx.globalAlpha=clamp(a);ctx.drawImage(layer.b,Math.round(layer.x+u),Math.round(layer.y+v))
+  }
+ }
  function signal(i=0,type='star'){
   spark(270,118,'sun',28);motif('stamp',270,110,.96,type);if(i>0)acc=3.1
  }
  function redraw(){pan=null;xy.x=xy.y=dest.x=dest.y=0;particles=[];motifs=[];frame(performance.now()+55);background(0,true)}
  function step(ts){frame(ts)}
  requestAnimationFrame(run)
- return {go,load,signal,interact,redraw,lantern,step,get key(){return key},get hot(){return db[key].hot}}
+ return {go,load,signal,interact,redraw,lantern,step,strike,chorus,preview,get key(){return key},get hot(){return db[key].hot}}
 })()
