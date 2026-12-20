@@ -37,7 +37,8 @@ jobs:
           python-version: '3.12'
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Install the Markdown renderer
-        run: python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r website/requirements.txt
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r website/requirements.txt
       - name: Build and check both manuals
         run: |
           python website/build.py --out _site --repository "$GITHUB_REPOSITORY"
