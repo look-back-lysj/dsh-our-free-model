@@ -1,0 +1,62 @@
+name: OFM Sea Railway
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'README.md'
+      - 'docs/ofm-guide.md'
+      - 'docs/images/**'
+      - 'icon.svg'
+      - 'package.json'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ofm-railway-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Install the Markdown renderer
+        run: python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r website/requirements.txt
+      - name: Build and check both manuals
+        run: |
+          python website/build.py --out _site --repository "$GITHUB_REPOSITORY"
+          for file in _site/*.js; do node --check "$file"; done
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the static site
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

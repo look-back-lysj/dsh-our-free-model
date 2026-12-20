@@ -1,0 +1,30 @@
+<div id="cover">
+  <div class="panorama">
+    <img id="coast" src="art/bay.webp" fetchpriority="high" width="2048" height="1152" alt="">
+    <div class="atmosphere"></div>
+  </div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="mast">
+    <h1><span class="sr">%%TITLE%%</span>
+      <img class="crest" src="art/ofm.png" alt="" width="233" height="82">
+      <img class="letters" src="art/letters.png" alt="">
+    </h1>
+    <p>%%LEAD%%</p>
+    <div class="decisions">
+      <button class="ticket gold" data-open="start"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>下载与安装</button>
+      <button class="ticket dusk" data-travel="trip"><img src="art/train.png" alt="">自由旅行</button>
+    </div>
+  </div>
+  <button id="lighthouse" class="beacon target" aria-label="点亮灯塔，切换日夜" title="切换日夜"></button>
+  <button id="catch" class="target" title="搭上列车" aria-label="搭上列车"></button>
+  <div class="platform">
+    <div class="keepsakes" aria-label="三件行李">
+      <button data-relic="bag" title="猫耳包" aria-label="打开猫耳包"><img src="art/bag.png" alt=""></button>
+      <button data-relic="hat" title="紫羽帽" aria-label="拾起紫羽帽"><img src="art/hat.png" alt=""></button>
+      <button data-relic="cup" title="绿盖咖啡" aria-label="捧起咖啡杯"><img src="art/cup.png" alt=""></button>
+      <span id="cabCount">0 / 3</span>
+    </div>
+    <a class="read" href="#read">阅读手册 <svg viewBox="0 0 24 24"><path d="m5 6 7 7 7-7M5 12l7 7 7-7"/></svg></a>
+    <button class="sunset" id="time"><img src="art/star.png" alt=""><span>日落港</span> <i aria-hidden="true">⇄</i></button>
+  </div>
+</div>

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN" data-book="%%MODE%%" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="page-type" content="software"><meta name="site-kind" content="gaming">
+<meta name="theme-color" content="#101c3e">
+<meta name="description" content="%%BLURB%%">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="color-scheme" content="light">
+<title>%%TITLE%% · 海上列车</title>
+<link rel="icon" href="art/train.png">
+<link rel="stylesheet" href="style.css">
+%%HERO%%
+<script defer src="worlds.js"></script>
+<script defer src="index-data.js"></script>
+<script defer src="sound.js"></script>
+<script defer src="trip.js"></script>
+<script defer src="window.js"></script>
+<script defer src="port.js"></script>
+<script defer src="story.js"></script>
+<script defer src="desk.js"></script>
+</head>
+<body id="home">
+<a class="skip" href="#read">直接阅读手册</a>
+<canvas id="dusk" aria-hidden="true"></canvas>
+<header id="bar">
+  <nav aria-label="主导航">
+    <a class="brand" href="%%HOME%%"><img src="art/train.png" alt="">OFM</a>
+    <div class="links" id="links">
+      <a href="#read">使用手册</a>
+      <button data-open="demo">功能体验</button>
+      <button data-open="chapters" class="phone">本页目录</button>
+      <button data-open="map"><span class="desk">群岛</span>地图</button>
+      <button data-open="album" class="tally">旅行册<i></i></button>
+      <button data-open="search" class="phone">搜索手册</button>
+      <a href="%%GITHUB%%" class="phone" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+    <div class="right">
+      <button data-open="search" class="ink desk" aria-label="搜索手册" title="搜索手册（/）"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 6 6"/></svg></button>
+      <button id="sound" class="ink" title="开启音效" aria-label="开启音效" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 9H6L12 4V20L6 15H2Z"/><path class="off" d="M16 9l6 6m0-6-6 6"/><path class="on" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+      <button id="motion" class="ink" aria-label="暂停动画" aria-pressed="false" title="暂停动画"><svg viewBox="0 0 24 24"><path class="off" d="M7 5h2v14H7zM15 5h2v14h-2z"/><path class="on" d="M7 4l12 8L7 20Z"/></svg></button>
+      <a class="out desk" href="%%GITHUB%%" target="_blank" rel="noopener">GitHub <span>↗</span></a>
+      <button class="ink phone" id="navToggle" aria-controls="links" aria-expanded="false" aria-label="导航菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    </div>
+  </nav>
+</header>
+<main>
+%%INTRO%%
+<div id="read" class="wrapper">
+  <div class="journal-title"><span><img src="art/ticket.png" alt="">OFM <em>v%%VERSION%%</em></span><a href="%%DOC%%">设置速查 ↗</a><button data-open="start">安装方式</button><button class="other" data-open="demo">功能体验</button><button class="contents" data-open="chapters">本页目录</button><button data-open="search"><img src="art/glass.png" alt="">搜索</button></div>
+  %%BEFORE%%
+  <div id="ride">
+    <aside>
+      <div id="berth">
+        <div id="stage">
+          <div id="glass">
+            <canvas id="view" width="544" height="232" aria-label="可点击、左右滑动的海上铁路风景"></canvas>
+            <div id="objects"></div><div class="screenfx" aria-hidden="true"></div>
+            <div id="indication" role="status"></div>
+          </div>
+          <div class="sill">
+            <div class="pockets"><button data-find="bag" aria-label="猫耳包"></button><button data-find="hat" aria-label="紫羽帽"></button><button data-find="cup" aria-label="绿盖咖啡杯"></button></div>
+            <button id="hint" aria-label="提示可点击的位置" title="提示可点击的位置">提示</button>
+            <div class="wind">
+              <button id="west" title="上一处风景" aria-label="上一处风景">◀</button><button title="群岛地图" id="browse">窗外</button><button title="下一处风景" id="east" aria-label="下一处风景">▶</button>
+              <button id="trip" title="自由旅行">发车</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="guide">
+        <div class="progress"><img src="art/ticket.png" alt=""><span id="placename"></span><span id="number"></span></div>
+        <div class="track">%%TRACK%%</div>
+        <div class="back"><a href="%%HOME%%">↑ 回到站台</a><a href="%%GITHUB%%#readme" target="_blank" rel="noopener">GitHub README ↗</a></div>
+      </div>
+    </aside>
+    <article>%%BODY%%
+      <div class="tail"><a href="%%HOME%%"><img src="art/train.png" alt=""> 回到站台</a><button data-travel="trip">搭乘海上列车 →</button></div>
+    </article>
+  </div>
+  <footer>Our Free Model · <a href="%%GITHUB%%" target="_blank" rel="noopener">社区预览</a><span>进度保存在当前浏览器</span></footer>
+</div>
+</main>
+<dialog id="journey" aria-labelledby="place">
+  <div class="cabin">
+    <div class="railhead">
+      <button id="leave"><span>←</span> 返回<span class="desk">阅读</span></button>
+      <div class="mid"><img src="art/train.png" alt=""> 海上列车</div>
+      <div class="tools"><button id="cabSound" aria-pressed="false">音效关</button><button id="cabMotion">暂停</button></div>
+    </div>
+    <div class="titlebar"><div><span id="stationId"></span><h2 id="place"></h2></div><div class="badge"><img src="art/ticket.png" alt=""><output id="earned"></output></div></div>
+    <div id="coach"></div>
+    <div class="task"><span id="mission"></span><button id="action"></button></div>
+    <div class="path">
+      <button data-open="map"><img src="art/map.png" alt="">群岛地图</button>
+      <button data-open="album"><img src="art/ticket.png" alt="">旅行册</button>
+      <button id="postcard"><img src="art/letter.png" alt="">存明信片</button>
+      <button id="share"><img src="art/flag.png" alt="">分享本站</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <div class="sheet-top"><img id="sheetIcon" src="art/map.png" alt=""><h2 id="sheetTitle">地图</h2><button id="closeSheet" aria-label="关闭">×</button></div>
+  <div id="inside"></div><div id="sheetMessage" role="status"></div>
+</dialog>
+<dialog id="qr"><button type="button" aria-label="关闭二维码">×</button><img loading="lazy" decoding="async" alt="OFM 技术交流 5 群二维码" src="docs/images/qq-group-1128964440.png"></dialog>
+<div id="toast" role="status"></div>
+<noscript><a href="%%GITHUB%%#readme">直接阅读 README</a></noscript>
+</body></html>
