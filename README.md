@@ -6,7 +6,7 @@
 
 用一个本地网关接入免费模型、已有账号或自己的 API Key，让多个工具共用一套配置。
 
-<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> **简体中文** | [English](README_EN.md)&emsp;<img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">
+<img src="icon.svg" alt="Our Free Model" width="25" align="middle"> **简体中文** | [English](README_EN.md)&emsp;<img alt="许可证" src="https://img.shields.io/badge/license-MIT-263146?style=flat-square"> <img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441?style=flat-square">&emsp;<a href="https://look-back-lysj.github.io/dsh-our-free-model/" title="搭乘海上列车，阅读手册或自由旅行"><img src="docs/images/express/boarding.svg" width="180" align="middle" alt="海上列车 · 互动版 ↗"></a>
 
 <a href="https://trendshift.io/repositories/261203"><img alt="GITHUB TRENDING 第 1 名，日榜仓库" src="docs/images/trendshift-daily-laurel-gold.svg" width="40%"></a>
   <a href="https://trendshift.io/weekly?language=JavaScript"><img alt="Trendshift JavaScript 周榜第 1 名（2026-10-05 至 2026-10-11，更新中）" src="docs/images/trendshift-weekly-2026-10-11-first-gold.svg" width="40%"></a>
