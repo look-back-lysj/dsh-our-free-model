@@ -16,10 +16,11 @@ jobs:
   windows:
     if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-1386-windows-187710c'
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     env:
       CANDIDATE: 187710c488c86042e3d79c909fd01d76e7e4eea3
       BASELINE: e9d822be7bc6dc719bb7a9001cdcc308b6f15505
+      PRIOR_VERIFY: de353e1ce36f90b20e08a38b9416fa6cbb9e152b
       GIT_TERMINAL_PROMPT: '0'
       GCM_INTERACTIVE: Never
     defaults:
@@ -37,12 +38,15 @@ jobs:
           $test = Join-Path $env:RUNNER_TEMP 'ofm-1386-test'
           New-Item -ItemType Directory -Path $test | Out-Null
           git -C $test init --quiet
-          git -C $test fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          git -C $test fetch --quiet --no-tags --depth=4 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
           $parent = (git -C $test rev-parse "${env:GITHUB_SHA}^").Trim()
+          $priorParent = (git -C $test rev-parse "${env:PRIOR_VERIFY}^").Trim()
           $base = (git -C $test rev-parse "${env:CANDIDATE}^").Trim()
-          if ($parent -ne $env:CANDIDATE -or $base -ne $env:BASELINE) { throw 'Unexpected candidate or baseline parent; use one isolated commit' }
+          if ($parent -ne $env:PRIOR_VERIFY -or $priorParent -ne $env:CANDIDATE -or $base -ne $env:BASELINE) { throw 'Unexpected fork-only diagnostic history' }
           $changes = @(git -C $test diff --name-only $env:CANDIDATE $env:GITHUB_SHA)
-          if (($changes | Sort-Object) -join ',' -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification branch changes' }
+          $stepChanges = @(git -C $test diff --name-only $env:PRIOR_VERIFY $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification tree changes' }
+          if (($stepChanges -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml') { throw 'Diagnostic commit may change only this workflow' }
           $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
           git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-win-fork-acceptance.mjs" | Set-Content -LiteralPath $script -Encoding utf8NoBOM
           git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP 'ofm-1386-base') $env:BASELINE
@@ -73,21 +77,168 @@ jobs:
           }
           $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json') -Encoding utf8NoBOM
 
-      - name: Run Windows regressions on baseline and exact candidate
+      - name: Inspect Windows storage stages and run every baseline and candidate check
         run: |
           $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
+          # Native commands keep their ordinary exit codes; record every check,
+          # then make the job fail if ANY real test or diagnostic failed.
+          $PSNativeCommandUseErrorActionPreference = $false
           $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
           $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
           $manifest = Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json'
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-acl-diag.mjs'
+          @'
+          import assert from 'node:assert/strict'
+          import fs from 'node:fs/promises'
+          import os from 'node:os'
+          import path from 'node:path'
+          import { execFile, spawnSync } from 'node:child_process'
+          import { promisify } from 'node:util'
+          import { pathToFileURL } from 'node:url'
+          
+          assert.equal(process.platform, 'win32')
+          assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted')
+          const repo = pathToFileURL(process.cwd() + path.sep)
+          const phases = []
+          const emit = (stage, info = {}) => console.log(JSON.stringify({ stage, ...info }))
+          const known = /^(?:HELPER_[A-Z_]+|MAGPIE_[A-Z_]+|E[A-Z0-9]+|ERR_[A-Z_]+)$/
+          const codes = error => {
+            const command = [error.path, error.cmd].filter(x => typeof x === 'string').join(' ')
+            const message = [error.stderr, error.message, error.stdout].filter(x => typeof x === 'string').join(' ')
+            return { kind: ['Error', 'TypeError', 'SyntaxError', 'HelperError', 'WorkbenchError'].includes(error.name) ? error.name : null,
+              code: typeof error.code === 'number' || known.test(String(error.code)) ? error.code : null,
+              killed: error.killed === true, signal: /^SIG[A-Z]+$/.test(String(error.signal)) ? error.signal : null,
+              command: /icacls\.exe/i.test(command) ? 'icacls' : /whoami\.exe/i.test(command) ? 'whoami' : /powershell\.exe/i.test(command) ? 'powershell' : null,
+              accessDenied: /access is denied|unauthorized|permission denied/i.test(message),
+              cmdletNotFound: /not recognized|not loaded|CommandNotFoundException/i.test(message),
+              formatError: /invalid parameter|invalid argument|unexpected token|parse error/i.test(message),
+              timeout: /ETIMEDOUT|timed out/i.test(message) || error.killed === true,
+              winException: /\b(UnauthorizedAccessException|DirectoryNotFoundException|ArgumentException|MethodInvocationException|IOException|CommandNotFoundException)\b/.exec(message)?.[1] ?? null,
+            }
+          }
+          async function stage(name, run) {
+            const started = Date.now()
+            try { const value = await run(); emit(name, { rc: 0, ms: Date.now() - started }); return value }
+            catch (error) { phases.push(name); emit(name, { rc: 1, ms: Date.now() - started, ...codes(error) }); return undefined }
+          }
+          const mode = process.argv[2]
+          if (mode === 'runner') {
+            const { testEnvironment } = await import(new URL('scripts/test-environment.mjs', repo))
+            let failed = false
+            for (const [name, env] of [
+              // Same process environment as the test-all driver, plus its offline preload.
+              ['filtered', { ...testEnvironment(), RUNNER_ENVIRONMENT: 'github-hosted', NODE_OPTIONS: `--import "${new URL('scripts/lib/offline-preload.mjs', repo).href}"` }],
+              // Explicitly select only OS startup variables for Windows PowerShell. This
+              // comparator does NOT change test settings or mark a failed suite green.
+              ['os-only', Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+                /^(?:systemroot|windir|systemdrive|comspec|pathext|path|temp|tmp|userprofile|localappdata|appdata|programdata|programfiles(?:\(x86\))?|commonprogramfiles(?:\(x86\))?|programw6432|homedrive|homepath|username|userdomain|runner_environment)$/i.test(key)))],
+            ]) {
+              const result = spawnSync(process.execPath, [process.argv[1], name], { env, timeout: 230000, stdio: 'inherit', windowsHide: true })
+              const rc = Number.isInteger(result.status) ? result.status : 1
+              emit('diagnostic-process', { mode: name, rc, ...(result.error ? codes(result.error) : {}) })
+              failed ||= rc !== 0
+            }
+            process.exitCode = Number(failed)
+          } else {
+            assert.ok(['filtered', 'os-only'].includes(mode))
+            const has = name => Object.keys(process.env).some(key => key.toLowerCase() === name.toLowerCase())
+            emit('environment', { mode, platform: process.platform, arch: process.arch, node: process.version,
+              variables: Object.fromEntries(['SystemRoot', 'TEMP', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'PSModulePath'].map(key => [key, has(key)])),
+            })
+            const { protectDirectory, powershell, windowsSystem, processOptions, managerLock, writeAtomic } = await import(new URL('src/plugin-platform/helpers/filesystem.mjs', repo))
+            const { hasWindowsAdministratorGroup, isPrivateWindowsAcl, WINDOWS_ADMINISTRATORS_SID } = await import(new URL('src/plugin-platform/windows-private-acl.mjs', repo))
+            const { cleanPowerShellEnv } = await import(new URL('src/plugin-platform/windows-powershell.mjs', repo))
+            const { openEngineStore } = await import(new URL('src/magpie/store.mjs', repo))
+            const execute = promisify(execFile)
+            const scope = await fs.mkdtemp(path.join(os.tmpdir(), 'ofm-1386-acl-diag-'))
+            const readAcl = async (directory, currentSid, administrator) => {
+              const script = `$ErrorActionPreference='Stop';try{$a=[System.IO.Directory]::GetAccessControl($env:OFM_HELPER_ACL_PATH);$r=@($a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | ForEach-Object { [pscustomobject]@{sid=$_.IdentityReference.Value;type=$_.AccessControlType.ToString();inherited=$_.IsInherited} });[pscustomobject]@{owner=$a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value;rules=$r;protected=$a.AreAccessRulesProtected}|ConvertTo-Json -Depth 5 -Compress}catch{[Console]::Error.WriteLine($_.Exception.GetType().Name);exit 2}`
+              const { stdout } = await execute(powershell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { ...processOptions, env: { ...cleanPowerShellEnv(), OFM_HELPER_ACL_PATH: directory } })
+              const acl = JSON.parse(stdout.replace(/^\uFEFF/, '').trim())
+              const rules = acl.rules
+              emit('acl-classification', { ownerIsCurrent: acl.owner === currentSid, ownerIsAdministrators: acl.owner === WINDOWS_ADMINISTRATORS_SID,
+                currentIsAdministrator: administrator, inheritanceDisabled: acl.protected === true,
+                currentUserRules: rules.filter(r => r.sid === currentSid).length, systemRules: rules.filter(r => r.sid === 'S-1-5-18').length,
+                unexpectedRules: rules.filter(r => ![currentSid, 'S-1-5-18'].includes(r.sid)).length,
+                denyRules: rules.filter(r => r.type !== 'Allow').length, inheritedRules: rules.filter(r => r.inherited).length,
+                predicateAccepts: isPrivateWindowsAcl(acl, currentSid, administrator),
+              })
+            }
+            try {
+              const currentSid = await stage('whoami-user', async () => {
+                const { stdout } = await execute(windowsSystem('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], processOptions)
+                const value = stdout.match(/S-1-\d+(?:-\d+)+/)?.[0]
+                if (!value) throw Object.assign(new Error(), { code: 'HELPER_STORAGE_UNSAFE' })
+                return value
+              })
+              const administrator = await stage('whoami-group-valid', async () => {
+                const { stdout } = await execute(windowsSystem('whoami.exe'), ['/groups', '/fo', 'csv', '/nh'], processOptions)
+                return hasWindowsAdministratorGroup(stdout)
+              })
+              emit('current-is-administrator', { value: administrator === true })
+              const source = path.join(scope, 'production-helper')
+              const protectedDir = await stage('protectDirectory-as-shipped', () => protectDirectory(source))
+              if (currentSid && await fs.stat(source).then(() => true, () => false)) await stage('read-dacl-after-shipped-attempt', () => readAcl(source, currentSid, administrator))
+              // Fixed replay of the shipped ACL command ONLY on a new, disposable path
+              // to distinguish the writer from the reader, never on the failed store.
+              if (currentSid) {
+                const isolated = path.join(scope, 'split-probe')
+                await fs.mkdir(isolated, { mode: 0o700 })
+                await stage('icacls-on-new-fixture', () => execute(windowsSystem('icacls.exe'), [
+                  isolated, '/inheritance:r', '/grant:r', `*${currentSid}:(OI)(CI)F`, '/grant:r', '*S-1-5-18:(OI)(CI)F',
+                ], processOptions))
+                await stage('winps-dacl-read', () => readAcl(isolated, currentSid, administrator))
+              }
+              if (protectedDir) {
+                const unlock = await stage('private-manager-lock', () => managerLock(protectedDir))
+                try { if (unlock) await stage('private-atomic-write', () => writeAtomic(protectedDir, 'probe.json', { ok: true })) }
+                finally { if (unlock) await stage('private-manager-unlock', unlock) }
+              }
+              const store = await stage('engine-store-as-shipped', () => openEngineStore({ directory: path.join(scope, 'engine-store') }))
+              if (store) await stage('engine-store-close', () => store.close())
+              process.exitCode = Number(phases.length !== 0)
+            } finally {
+              assert.match(path.basename(scope), /^ofm-1386-acl-diag-/)
+              assert.equal(path.dirname(scope).toLowerCase(), path.resolve(os.tmpdir()).toLowerCase())
+              await stage('temp-cleanup', () => fs.rm(scope, { recursive: true, force: true }))
+              if (phases.length) process.exitCode = 1
+            }
+          }
+          '@ | Set-Content -LiteralPath $diagnostic -Encoding utf8NoBOM
+          $results = @()
           foreach ($revision in @('base', 'head')) {
             Push-Location (Join-Path $env:RUNNER_TEMP "ofm-1386-$revision")
             try {
-              Write-Output "Windows verification for ${revision}: $(git rev-parse HEAD)"
-              & $node scripts/test-all.mjs --mode contributor --only magpie-product
-              & $node scripts/test-all.mjs --mode contributor --only magpie-windows-launcher
-              & $node $script $manifest
+              $sha = (git rev-parse HEAD).Trim()
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve current tree' }
+              $expected = if ($revision -eq 'base') { $env:BASELINE } else { $env:CANDIDATE }
+              if ($sha -ne $expected) { throw 'Wrong exact tree' }
+              Write-Output "Windows verification for ${revision}: $sha"
+              $checks = @(
+                @{ Name = 'storage-diagnostic'; Args = @($diagnostic, 'runner') }
+                @{ Name = 'magpie-product'; Args = @('scripts/test-all.mjs', '--mode', 'contributor', '--only', 'magpie-product') }
+                @{ Name = 'magpie-windows-launcher'; Args = @('scripts/test-all.mjs', '--mode', 'contributor', '--only', 'magpie-windows-launcher') }
+                @{ Name = 'production-acceptance'; Args = @($script, $manifest) }
+              )
+              foreach ($check in $checks) {
+                $argsForCheck = $check.Args
+                Write-Output "::group::${revision}: $($check.Name)"
+                try {
+                  & $node @argsForCheck
+                  $exitCode = $LASTEXITCODE
+                } catch {
+                  $exitCode = 1
+                  Write-Output 'Test command could not be executed.'
+                } finally {
+                  Write-Output '::endgroup::'
+                }
+                $results += [pscustomobject]@{Tree=$revision; Check=$check.Name; ExitCode=$exitCode}
+              }
             } finally {
               Pop-Location
             }
+          }
+          $results | Format-Table -AutoSize | Out-String | Write-Output
+          if ($results.Count -ne 8 -or @($results | Where-Object ExitCode -ne 0).Count -ne 0) {
+            throw 'One or more Windows checks failed or were not recorded; do not merge.'
           }
