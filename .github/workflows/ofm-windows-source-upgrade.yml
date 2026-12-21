@@ -1,0 +1,73 @@
+name: OFM Windows tagged source upgrade acceptance
+on:
+  push:
+    branches: ['verify/ofm-windows-source-upgrade']
+    paths: ['.github/workflows/ofm-windows-source-upgrade.yml', 'scripts/ofm-upgrade-smoke.mjs']
+permissions: {}
+jobs:
+  backend:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-windows-source-upgrade'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Open exact tagged sources and verify signed Node
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          $helper = Join-Path $env:RUNNER_TEMP 'ofm-acceptance'
+          New-Item -ItemType Directory -Path $helper | Out-Null
+          git -C $helper init --quiet
+          git -C $helper fetch --quiet --no-tags --depth=2 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          $pins = @{
+            '3.1.0' = '6361c6276b9658ae59b8d41f8077d1fdfe62094e'
+            '3.2.1' = '2f110cb987469c86e43aa58afd2c82172be7d66a'
+          }
+          if ((git -C $helper rev-parse ($env:GITHUB_SHA + '^')).Trim() -ne $pins['3.2.1']) { throw 'Unexpected validation base' }
+          $changes = @(git -C $helper diff --name-only $pins['3.2.1'] $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-windows-source-upgrade.yml,scripts/ofm-upgrade-smoke.mjs') { throw 'Unexpected validation changes' }
+          git -C $helper show ($env:GITHUB_SHA + ':scripts/ofm-upgrade-smoke.mjs') | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-upgrade-smoke.mjs') -Encoding utf8NoBOM
+          foreach ($version in @('3.1.0','3.2.1')) {
+            $checkout = Join-Path $env:RUNNER_TEMP "ofm-$version"
+            New-Item -ItemType Directory -Path $checkout | Out-Null
+            git -C $checkout init --quiet
+            git -C $checkout fetch --quiet --no-tags --depth=1 https://github.com/Ebony-Vinyl/dsh-our-free-model.git ("refs/tags/v" + $version)
+            $actual = (git -C $checkout rev-parse 'FETCH_HEAD^{commit}').Trim()
+            if ($actual -ne $pins[$version]) { throw 'Immutable tag/source mismatch' }
+            git -C $checkout checkout --quiet --detach $actual
+            Write-Output "Verified source tag $version at $actual"
+          }
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node ZIP mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable mismatch' }
+          $sig = (Get-AuthenticodeSignature -LiteralPath $node).Status
+          Write-Output "Node Authenticode $sig"
+          if ($sig -ne 'Valid') { throw 'Node Windows signature did not validate' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Unexpected verified runtime' }
+      - name: Verify fresh and old-profile startup in the same VM
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-upgrade-smoke.mjs'
+          $env:OFM_TEST_ALLOW_NETWORK = '0'
+          $env:OFM_OFFLINE_PRELOAD_NO_CHILD = '1'
+          $lines = @(& $node $script 2>&1)
+          $rc = $LASTEXITCODE
+          $safe = @($lines | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^PASS (?:3[.]1[.]0 |3[.]2[.]1 |PRESERVE$)|^FAIL 3[.][12][.][01] (?:fresh|upgrade) [A-Z_]+$|^BLOCKED upgrade requires successful old shutdown$' })
+          $safe | Write-Output
+          if ($rc -ne 0 -or -not ($safe -contains 'PASS PRESERVE')) { throw 'Fresh or cross-version tagged source acceptance did not pass' }
