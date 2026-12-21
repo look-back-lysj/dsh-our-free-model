@@ -1,0 +1,86 @@
+name: OFM Windows tagged source backend acceptance
+on:
+  push:
+    branches: ['verify/ofm-windows-source-smoke']
+    paths: ['.github/workflows/ofm-source-backend-smoke.yml']
+permissions: {}
+jobs:
+  backend:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-windows-source-smoke'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: v3.1.0
+            revision: 6361c6276b9658ae59b8d41f8077d1fdfe62094e
+          - tag: v3.2.1
+            revision: 2f110cb987469c86e43aa58afd2c82172be7d66a
+    env:
+      OFM_TAG: ${{ matrix.tag }}
+      OFM_PIN: ${{ matrix.revision }}
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact tagged source and verify official portable Node
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          if ($env:OFM_PIN -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid immutable source revision' }
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          $checkout = Join-Path $env:RUNNER_TEMP 'ofm-tagged-source'
+          New-Item -ItemType Directory -Path $checkout | Out-Null
+          git -C $checkout init --quiet
+          git -C $checkout fetch --quiet --no-tags --depth=1 https://github.com/Ebony-Vinyl/dsh-our-free-model.git ("refs/tags/" + $env:OFM_TAG)
+          $actual = (git -C $checkout rev-parse 'FETCH_HEAD^{commit}').Trim()
+          if ($actual -ne $env:OFM_PIN) { throw 'Immutable tag/source mismatch' }
+          git -C $checkout checkout --quiet --detach $actual
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          Write-Output "Verified source $env:OFM_TAG $actual; no official OFM installer or GUI executable is run in this workflow."
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node ZIP mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable mismatch' }
+          $sig = (Get-AuthenticodeSignature -LiteralPath $node).Status
+          Write-Output "Node Authenticode $sig"
+          if ($sig -ne 'Valid') { throw 'Node Windows signature did not validate' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Unexpected verified runtime' }
+      - name: Execute existing desktop backend regression with no production login
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $source = Join-Path $env:RUNNER_TEMP 'ofm-tagged-source'
+          $temp = Join-Path $env:RUNNER_TEMP 'OFM 后端验收 中文空格'
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          $env:TEMP = $temp
+          $env:TMP = $temp
+          $env:OFM_HOME = Join-Path $temp 'isolated-home'
+          $env:OFM_TEST_ALLOW_NETWORK = '0'
+          $env:OFM_OFFLINE_PRELOAD_NO_CHILD = '1'
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          Push-Location $source
+          try {
+            $result = @(& $node --import './scripts/lib/offline-preload.mjs' 'scripts/desktop-test.mjs' 2>&1)
+            $rc = $LASTEXITCODE
+          } finally {
+            Pop-Location
+          }
+          $lines = @($result | ForEach-Object { $_.ToString() })
+          $safe = @($lines | Where-Object { $_ -match '^ok \d+ [\p{L}\p{N} ()/&,._:-]{1,145}$|^\d+/\d+ 桌面回归检查通过$' })
+          $safe | Write-Output
+          if ($rc -ne 0) {
+            $known = ($lines | ForEach-Object { [regex]::Matches($_,'\b(DATA_DIRECTORY_CREATE|DATA_DIRECTORY_LOCK|SERVICE_STORAGE|RUNTIME_INIT_FAILED|PORT_BIND_FAILED|READY_TIMEOUT|MODULE_NOT_FOUND|ERR_ASSERTION|ETIMEDOUT|EPERM|EACCES)\b').Value } | Sort-Object -Unique) -join ','
+            Write-Output "Source backend gate failed; recognized phases: $known"
+            throw 'Tagged desktop backend suite failed in the isolated runner'
+          }
+          if ($safe.Count -lt 2) { throw 'No verified regression results were emitted' }
