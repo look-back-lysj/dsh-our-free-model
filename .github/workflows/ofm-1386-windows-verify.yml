@@ -1,0 +1,120 @@
+# Temporary fork validation only; never merge this workflow.
+name: OFM 1386 full Windows acceptance with isolated module cache
+on:
+  push:
+    branches: ['verify/ofm-1386-windows-accept-v16']
+    paths:
+      - '.github/workflows/ofm-1386-windows-verify.yml'
+      - 'scripts/ofm-1386-v16-test-runner.mjs'
+      - 'scripts/ofm-1386-win-fork-acceptance.mjs'
+permissions: {}
+concurrency:
+  group: ofm-1386-windows-accept-v16
+  cancel-in-progress: true
+jobs:
+  acceptance:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-1386-windows-accept-v16'
+    runs-on: windows-latest
+    timeout-minutes: 13
+    env:
+      CANDIDATE: 'c382a81b3f2830cd96313acca8725e3d04cf9f13'
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Exact detached public checkout and signed portable Node
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid immutable verification revision' }
+          $test = Join-Path $env:RUNNER_TEMP 'ofm-1386-test'
+          New-Item -ItemType Directory -Path $test | Out-Null
+          git -C $test init --quiet
+          git -C $test fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          $parent = (git -C $test rev-parse "${env:GITHUB_SHA}^").Trim()
+          if ($env:CANDIDATE -cnotmatch '^[a-f0-9]{40}$' -or $parent -ne $env:CANDIDATE) { throw 'Unexpected repaired candidate; require one verification-only commit' }
+          $changes = @(git -C $test diff --name-only $env:CANDIDATE $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-v16-test-runner.mjs,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification branch changes' }
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-win-fork-acceptance.mjs" | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+          $probe = Join-Path $env:RUNNER_TEMP 'ofm-1386-v16-test-runner.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-v16-test-runner.mjs" | Set-Content -LiteralPath $probe -Encoding utf8NoBOM
+          git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP 'ofm-1386-head') $env:CANDIDATE
+          
+          # Published checksums: https://nodejs.org/en/blog/release/v22.24.0#shasums
+          # Establish archive provenance BEFORE execution OR member digesting.
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $portable = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64'
+          $node = Join-Path $portable 'node.exe'
+          $license = Join-Path $portable 'LICENSE'
+          $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nodeHash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable digest mismatch' }
+          if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Node Windows signature did not validate' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Wrong platform or version' }
+          $manifest = @{
+            platform = 'win32-x64'; version = '22.24.0'; executable = $node
+            sha256 = $nodeHash; size = (Get-Item -LiteralPath $node).Length
+            license = @{
+              spdx = 'MIT'; kind = 'host-reviewed'; path = $license; source = $url
+              size = (Get-Item -LiteralPath $license).Length
+              sha256 = (Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json') -Encoding utf8NoBOM
+
+      - name: Run exact six-group Windows acceptance; only filtered children gain a validated cache
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          $runner = Join-Path $env:RUNNER_TEMP 'ofm-1386-v16-test-runner.mjs'
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json'
+          $results = @()
+          Push-Location (Join-Path $env:RUNNER_TEMP 'ofm-1386-head')
+          try {
+            $sha = (git rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or $sha -ne $env:CANDIDATE) { throw 'Wrong exact candidate tree' }
+            if (git status --porcelain) { throw 'Product worktree is not pristine' }
+            & $node $runner --check
+            if ($LASTEXITCODE -ne 0) { throw 'The fork wrapper no longer matches the repo suite metadata' }
+            Write-Output "Actual Windows x64 acceptance: $sha"
+            Write-Output 'Unmodified product/tests. Historical v13 red is not counted as v16 results; v15 found runner test-env lost one legitimate module cache variable.'
+            $checks = @(
+              @{ Name = 'native-and-stub-private-acl'; Args = @('--import', './scripts/lib/offline-preload.mjs', '--test', '--test-name-pattern=Windows private directory ACL validation', './src/plugin-platform/helpers/tests/helpers.test.mjs') }
+              @{ Name = 'windows-job-bootstrap'; Args = @($runner,'windows-job-bootstrap') }
+              @{ Name = 'studio-powershell-env'; Args = @('scripts/powershell-env-test.mjs') }
+              @{ Name = 'magpie-product'; Args = @($runner,'magpie-product') }
+              @{ Name = 'magpie-windows-launcher'; Args = @($runner,'magpie-windows-launcher') }
+              @{ Name = 'production-acceptance'; Args = @($script,$manifest) }
+            )
+            foreach ($check in $checks) {
+              $argsForCheck = $check.Args
+              Write-Output "::group::$($check.Name)"
+              try {
+                & $node @argsForCheck
+                $status = $LASTEXITCODE
+              } catch {
+                $status = 1
+                Write-Output 'Test command could not be executed.'
+              } finally {
+                Write-Output '::endgroup::'
+              }
+              $results += [pscustomobject]@{Check=$check.Name;ExitCode=$status}
+            }
+            if (git status --porcelain --untracked-files=no) { throw 'Product bytes changed during verification' }
+          } finally { Pop-Location }
+          foreach ($row in $results) { Write-Output ('OFM_V16_EXIT ' + ($row | ConvertTo-Json -Compress)) }
+          if ($results.Count -ne 6 -or @($results | Where-Object ExitCode -ne 0).Count -ne 0) {
+            throw 'One or more original Windows acceptance groups failed or were not observed.'
+          }
