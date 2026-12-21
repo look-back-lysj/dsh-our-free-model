@@ -1,0 +1,114 @@
+# Fork-only, temporary validation branch; do not PR/merge this workflow.
+name: OFM 1386 Windows supervisor bootstrap diagnostics
+on:
+  push:
+    branches: ['verify/ofm-1386-windows-job-v5']
+    paths:
+      - '.github/workflows/ofm-1386-windows-verify.yml'
+      - 'scripts/ofm-1386-win-fork-acceptance.mjs'
+      - 'scripts/ofm-1386-v5-job-diag.mjs'
+
+permissions: {}
+concurrency:
+  group: ofm-1386-windows-job-v5-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-1386-windows-job-v5'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      CANDIDATE: '7a2c628ed7a444b34d34875b608c6a58af3f5641'
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Anonymous checkout and pin the official portable runtime
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid immutable verification revision' }
+          $test = Join-Path $env:RUNNER_TEMP 'ofm-1386-test'
+          New-Item -ItemType Directory -Path $test | Out-Null
+          git -C $test init --quiet
+          git -C $test fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          $parent = (git -C $test rev-parse "${env:GITHUB_SHA}^").Trim()
+          if ($env:CANDIDATE -cnotmatch '^[a-f0-9]{40}$' -or $parent -ne $env:CANDIDATE) { throw 'Unexpected repaired candidate; require one verification-only commit' }
+          $changes = @(git -C $test diff --name-only $env:CANDIDATE $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-v5-job-diag.mjs,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification branch changes' }
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-win-fork-acceptance.mjs" | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'ofm-1386-v5-job-diag.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-v5-job-diag.mjs" | Set-Content -LiteralPath $diagnostic -Encoding utf8NoBOM
+          git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP 'ofm-1386-diagnostic-head') $env:CANDIDATE
+
+          # Published checksums: https://nodejs.org/en/blog/release/v22.24.0#shasums
+          # Establish archive provenance BEFORE execution OR member digesting.
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $portable = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64'
+          $node = Join-Path $portable 'node.exe'
+          $license = Join-Path $portable 'LICENSE'
+          $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nodeHash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable digest mismatch' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Wrong platform or version' }
+          $manifest = @{
+            platform = 'win32-x64'; version = '22.24.0'; executable = $node
+            sha256 = $nodeHash; size = (Get-Item -LiteralPath $node).Length
+            license = @{
+              spdx = 'MIT'; kind = 'host-reviewed'; path = $license; source = $url
+              size = (Get-Item -LiteralPath $license).Length
+              sha256 = (Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json') -Encoding utf8NoBOM
+
+      - name: Trace the real enable first, then run an independent supervisor IO control
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json'
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'ofm-1386-v5-job-diag.mjs'
+          Write-Output 'Diagnostic only. Unmodified v3 real acceptance failed; v4 localized the first production failure to Windows Job bootstrap: https://github.com/look-back-lysj/dsh-our-free-model/actions/runs/50748085529/job/156598420183'
+          $instrumentStatus = 1
+          $acceptanceStatus = 1
+          $smokeStatus = 1
+          Push-Location (Join-Path $env:RUNNER_TEMP 'ofm-1386-diagnostic-head')
+          try {
+            & $node $diagnostic check-instrumentation
+            $checkStatus = $LASTEXITCODE
+            if ($checkStatus -eq 0) {
+              & $node $diagnostic instrument
+              $instrumentStatus = $LASTEXITCODE
+              if ($instrumentStatus -eq 0) {
+                & $node $script $manifest 2>&1 | ForEach-Object {
+                  $line = $_.ToString()
+                  if ($line -match '^OFM_WINDOWS_(PHASE|JOB) ' -or $line -match '^PASS (boot|bundled startup|candidate production wiring) ') { Write-Output $line }
+                }
+                $acceptanceStatus = $LASTEXITCODE
+                & $node $diagnostic supervisor-smoke 2>&1 | ForEach-Object {
+                  $line = $_.ToString()
+                  if ($line -match '^OFM_JOB_SMOKE_(STAGE|RESULT) ') { Write-Output $line }
+                }
+                $smokeStatus = $LASTEXITCODE
+              }
+            }
+          } finally {
+            Pop-Location
+          }
+          Write-Output "Diagnostic exits: static=$checkStatus instrument=$instrumentStatus production=$acceptanceStatus supervisor-control=$smokeStatus"
+          if ($checkStatus -ne 0 -or $instrumentStatus -ne 0 -or $acceptanceStatus -ne 0 -or $smokeStatus -ne 0) {
+            throw 'Windows diagnostic or production still failed; do not merge based on this run.'
+          }
