@@ -26,12 +26,19 @@ jobs:
           $helper = Join-Path $env:RUNNER_TEMP 'ofm-acceptance'
           New-Item -ItemType Directory -Path $helper | Out-Null
           git -C $helper init --quiet
-          git -C $helper fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          git -C $helper fetch --quiet --no-tags --depth=4 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
           $pins = @{
             '3.1.0' = '6361c6276b9658ae59b8d41f8077d1fdfe62094e'
             '3.2.1' = '2f110cb987469c86e43aa58afd2c82172be7d66a'
           }
-          if ((git -C $helper rev-parse ($env:GITHUB_SHA + '^^')).Trim() -ne $pins['3.2.1']) { throw 'Unexpected validation base' }
+          $previous = (git -C $helper rev-parse ($env:GITHUB_SHA + '^')).Trim()
+          if ($previous -ne '217a63b7da1e6df0e5abe25adc33e355b6a45fd5') {
+            throw 'Unexpected previous validation revision'
+          }
+          $base = (git -C $helper rev-parse ($env:GITHUB_SHA + '^^^')).Trim()
+          if ($base -ne $pins['3.2.1']) {
+            throw 'Unexpected validation base'
+          }
           $changes = @(git -C $helper diff --name-only $pins['3.2.1'] $env:GITHUB_SHA)
           if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-windows-source-upgrade.yml,scripts/ofm-upgrade-smoke.mjs') { throw 'Unexpected validation changes' }
           git -C $helper show ($env:GITHUB_SHA + ':scripts/ofm-upgrade-smoke.mjs') | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-upgrade-smoke.mjs') -Encoding utf8NoBOM
@@ -68,6 +75,41 @@ jobs:
           $env:OFM_OFFLINE_PRELOAD_NO_CHILD = '1'
           $lines = @(& $node $script 2>&1)
           $rc = $LASTEXITCODE
-          $safe = @($lines | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^PASS (?:3[.]1[.]0 |3[.]2[.]1 |PRESERVE$)|^FAIL 3[.][12][.][01] (?:fresh|upgrade|control) [A-Z_]+$|^TRACE 3[.][12][.][01] (?:DESKTOP|CONTROL) [A-Z_]+$|^BLOCKED upgrade requires successful old shutdown$' })
+          $patterns = @(
+            '^PASS (3\.1\.0|3\.2\.1) (upgrade|fresh|synthetic)$'
+            '^FAIL (3\.1\.0|3\.2\.1) (upgrade|fresh|synthetic) [A-Z0-9_]+$'
+            '^BLOCKED REAL_UPGRADE$'
+            '^TRACE (3\.1\.0|3\.2\.1) (upgrade|fresh|synthetic) [A-Z0-9_]+( [0-9]+)?$'
+            '^TRACE (3\.1\.0|3\.2\.1) (upgrade|fresh|synthetic) (EXIT|CLOSE) (-?[0-9]+|NONE) (NONE|SIGTERM|SIGKILL|SIGINT|SIGBREAK|OTHER) [0-9]+$'
+          )
+
+          $allowed = $patterns -join '|'
+          $safe = @(
+            $lines |
+              ForEach-Object { $_.ToString() } |
+              Where-Object { $_ -cmatch $allowed }
+          )
+
           $safe | Write-Output
-          if ($rc -ne 0 -or -not ($safe -contains 'PASS PRESERVE')) { throw 'Fresh or cross-version tagged source acceptance did not pass' }
+
+          $old = $safe -contains 'PASS 3.1.0 upgrade'
+          $upgraded = $safe -contains 'PASS 3.2.1 upgrade'
+          $fresh = $safe -contains 'PASS 3.2.1 fresh'
+          $synthetic = $safe -contains 'PASS 3.2.1 synthetic'
+
+          $missed = @(
+            $safe | Where-Object {
+              $_ -match 'MISSED_30S|LATE_READY|DIAGNOSTIC_TIMEOUT'
+            }
+          ).Count -gt 0
+
+          Write-Output "Old source startup passed $old"
+          Write-Output "Real upgrade passed $upgraded"
+          Write-Output "Fresh desktop passed $fresh"
+          Write-Output "Synthetic compatibility passed $synthetic"
+          Write-Output "Missed production deadline $missed"
+
+          if ($rc -ne 0 -or $missed -or
+              !$old -or !$upgraded -or !$fresh) {
+            throw 'Strict Windows backend acceptance failed'
+          }
