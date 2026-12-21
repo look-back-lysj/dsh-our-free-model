@@ -22,7 +22,7 @@ function check(condition) {
   if (!condition) throw new Error('CHECK_FAILED')
 }
 
-async function start(version, name) {
+async function start(version, name, desktop = true) {
   phase = 'STAGE'
   if (!staged.has(version)) {
     const tools = await import(pathToFileURL(
@@ -54,7 +54,7 @@ async function start(version, name) {
   ], {
     cwd: staged.get(version),
     windowsHide: true,
-    stdio: ['pipe', 'pipe', 'ignore'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       SystemRoot, WINDIR: SystemRoot, ComSpec, PATHEXT,
       PATH: '',
@@ -62,12 +62,21 @@ async function start(version, name) {
       LOCALAPPDATA: local, APPDATA: roaming,
       TEMP: temp, TMP: temp,
       OFM_HOME: home,
-      OFM_DESKTOP_VERSION: version,
+      ...(desktop ? { OFM_DESKTOP_VERSION: version } : {}),
       OFM_TEST_ALLOW_NETWORK: '0',
       OFM_OFFLINE_PRELOAD_NO_CHILD: '1'
     }
   })
 
+  const codes = new Set()
+  const mode = desktop ? 'DESKTOP' : 'CONTROL'
+  let tail = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', chunk => {
+    const block = tail + chunk
+    for (const code of block.match(/\b(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|EACCES|EPERM|ENOENT|EEXIST|EADDRINUSE|ETIMEDOUT|HELPER_STORAGE_UNSAFE|LH_STORAGE_UNSAFE|OFM_TEST_NETWORK_BLOCKED)\b/g) ?? []) codes.add(code)
+    tail = block.slice(-80)
+  })
   child.stdin.on('error', () => {})
   const exit = once(child, 'close')
   exit.catch(() => {})
@@ -84,8 +93,14 @@ async function start(version, name) {
         ].includes(message.protocol)) resolve(message)
       } catch {}
     })
-    lines.once('close', () => reject(new Error('EOF')))
-    child.once('error', reject)
+    lines.once('close', () => {
+      if (phase === 'HANDSHAKE') phase = 'HANDSHAKE_EOF'
+      reject(new Error('EOF'))
+    })
+    child.once('error', error => {
+      if (phase === 'HANDSHAKE') phase = 'SPAWN_ERROR'
+      reject(error)
+    })
   })
 
   const timer = setTimeout(() => {
@@ -107,16 +122,19 @@ async function start(version, name) {
         'SERVICE_STORAGE_FAILED', 'MODULE_LOAD_FAILED',
         'RUNTIME_INIT_FAILED', 'CHANNEL_INIT_FAILED'
       ]
-      if (allowed.includes(message.code)) phase = message.code
+      phase = allowed.includes(message.code) ? message.code : 'HOST_REPORTED_ERROR'
       throw new Error('HOST_FAILED')
     }
 
+    phase = 'HANDSHAKE_IDENTITY'
     check(message.pid === child.pid)
     check(message.product === 'our-free-model-standalone')
+    phase = 'HANDSHAKE_PORT'
     check(Number.isInteger(message.port))
     check(message.port > 0 && message.port <= 65535)
 
     const origin = `http://127.0.0.1:${message.port}`
+    phase = 'HANDSHAKE_URL'
     check(new URL(message.managementUrl).origin === origin)
 
     phase = 'HTTP'
@@ -127,7 +145,7 @@ async function start(version, name) {
     const health = await response.json()
     check(response.status === 200)
     check(health.ok === true)
-    check(health.version === version)
+    if (desktop) check(health.version === version)
     check(health.service === message.product)
 
     phase = 'SHUTDOWN'
@@ -155,6 +173,12 @@ async function start(version, name) {
 
     console.log('PASS', version, name, 'HTTP SHUTDOWN LOCK SETTINGS')
     return settings
+  } catch (error) {
+    for (const [label, suffix] of [['HOME_CREATED', ''], ['LOCK_CREATED', 'service.lock'], ['SETTINGS_CREATED', 'settings.json'], ['NATIVE_CREATED', 'native-product']]) {
+      if (fs.existsSync(path.join(home, suffix))) console.log('TRACE', version, mode, label)
+    }
+    for (const code of codes) console.log('TRACE', version, mode, code)
+    throw error
   } finally {
     clearTimeout(timer)
     if (child.exitCode === null && child.signalCode === null) {
@@ -165,6 +189,11 @@ async function start(version, name) {
   }
 }
 
+try {
+  await start('3.2.1', 'control', false)
+} catch {
+  console.log('FAIL', '3.2.1', 'control', phase)
+}
 let previous
 for (const [version, name] of [
   ['3.2.1', 'fresh'],

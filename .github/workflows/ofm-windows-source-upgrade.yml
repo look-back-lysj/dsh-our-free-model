@@ -26,12 +26,12 @@ jobs:
           $helper = Join-Path $env:RUNNER_TEMP 'ofm-acceptance'
           New-Item -ItemType Directory -Path $helper | Out-Null
           git -C $helper init --quiet
-          git -C $helper fetch --quiet --no-tags --depth=2 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          git -C $helper fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
           $pins = @{
             '3.1.0' = '6361c6276b9658ae59b8d41f8077d1fdfe62094e'
             '3.2.1' = '2f110cb987469c86e43aa58afd2c82172be7d66a'
           }
-          if ((git -C $helper rev-parse ($env:GITHUB_SHA + '^')).Trim() -ne $pins['3.2.1']) { throw 'Unexpected validation base' }
+          if ((git -C $helper rev-parse ($env:GITHUB_SHA + '^^')).Trim() -ne $pins['3.2.1']) { throw 'Unexpected validation base' }
           $changes = @(git -C $helper diff --name-only $pins['3.2.1'] $env:GITHUB_SHA)
           if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-windows-source-upgrade.yml,scripts/ofm-upgrade-smoke.mjs') { throw 'Unexpected validation changes' }
           git -C $helper show ($env:GITHUB_SHA + ':scripts/ofm-upgrade-smoke.mjs') | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-upgrade-smoke.mjs') -Encoding utf8NoBOM
@@ -68,6 +68,6 @@ jobs:
           $env:OFM_OFFLINE_PRELOAD_NO_CHILD = '1'
           $lines = @(& $node $script 2>&1)
           $rc = $LASTEXITCODE
-          $safe = @($lines | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^PASS (?:3[.]1[.]0 |3[.]2[.]1 |PRESERVE$)|^FAIL 3[.][12][.][01] (?:fresh|upgrade) [A-Z_]+$|^BLOCKED upgrade requires successful old shutdown$' })
+          $safe = @($lines | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '^PASS (?:3[.]1[.]0 |3[.]2[.]1 |PRESERVE$)|^FAIL 3[.][12][.][01] (?:fresh|upgrade|control) [A-Z_]+$|^TRACE 3[.][12][.][01] (?:DESKTOP|CONTROL) [A-Z_]+$|^BLOCKED upgrade requires successful old shutdown$' })
           $safe | Write-Output
           if ($rc -ne 0 -or -not ($safe -contains 'PASS PRESERVE')) { throw 'Fresh or cross-version tagged source acceptance did not pass' }
