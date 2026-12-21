@@ -1,0 +1,111 @@
+# Fork-only comparison of two immutable trees. No uploads, secrets, or release actions.
+name: OFM 1386 Windows v11 storage and launcher comparison
+on:
+  push:
+    branches: ['verify/ofm-1386-windows-env-v11']
+    paths:
+      - '.github/workflows/ofm-1386-windows-verify.yml'
+      - 'scripts/ofm-1386-v11-eg.mjs'
+      - 'scripts/ofm-1386-win-fork-acceptance.mjs'
+permissions: {}
+concurrency:
+  group: ofm-1386-windows-env-v11
+  cancel-in-progress: true
+jobs:
+  windows:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-1386-windows-env-v11'
+    runs-on: windows-latest
+    timeout-minutes: 13
+    env:
+      CANDIDATE: '18c1abaf13c232e341e23b82cdd1f3704bffde6e'
+      BASELINE: 'ae16a71cf651ecc25c1b55d7aeb3577dce963724'
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Anonymous checkouts and official portable Node pin
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid immutable verification revision' }
+          $test = Join-Path $env:RUNNER_TEMP 'ofm-1386-test'
+          New-Item -ItemType Directory -Path $test | Out-Null
+          git -C $test init --quiet
+          git -C $test fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          $parent = (git -C $test rev-parse "${env:GITHUB_SHA}^").Trim()
+          if ($env:CANDIDATE -cnotmatch '^[a-f0-9]{40}$' -or $parent -ne $env:CANDIDATE) { throw 'Unexpected repaired candidate; require one verification-only commit' }
+          $changes = @(git -C $test diff --name-only $env:CANDIDATE $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-v11-eg.mjs,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification branch changes' }
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-win-fork-acceptance.mjs" | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+          $driver = Join-Path $env:RUNNER_TEMP 'ofm-1386-v11-eg.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-v11-eg.mjs" | Set-Content -LiteralPath $driver -Encoding utf8NoBOM
+          $base = (git -C $test rev-parse "${env:CANDIDATE}^2").Trim()
+          if ($base -ne $env:BASELINE) { throw 'Candidate second parent is not the pinned upstream main' }
+          git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP 'ofm-1386-main') $base
+          git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP 'ofm-1386-head') $env:CANDIDATE
+          
+          # Published checksums: https://nodejs.org/en/blog/release/v22.24.0#shasums
+          # Establish archive provenance BEFORE execution OR member digesting.
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $portable = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64'
+          $node = Join-Path $portable 'node.exe'
+          $license = Join-Path $portable 'LICENSE'
+          $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nodeHash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable digest mismatch' }
+          if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Node Windows signature did not validate' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Wrong platform or version' }
+          $manifest = @{
+            platform = 'win32-x64'; version = '22.24.0'; executable = $node
+            sha256 = $nodeHash; size = (Get-Item -LiteralPath $node).Length
+            license = @{
+              spdx = 'MIT'; kind = 'host-reviewed'; path = $license; source = $url
+              size = (Get-Item -LiteralPath $license).Length
+              sha256 = (Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json') -Encoding utf8NoBOM
+      - name: Compare Studio and launcher side by side on the same runner
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          $driver = Join-Path $env:RUNNER_TEMP 'ofm-1386-v11-eg.mjs'
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json'
+          $rows = @()
+          Write-Output 'Diagnostic only. v10 finished native and Studio red, production green. No v11 probe replaces all six groups.'
+          Push-Location (Join-Path $env:RUNNER_TEMP 'ofm-1386-main')
+          try {
+            & $node $driver studio
+            $rows += [pscustomobject]@{Probe='studio-base-exact'; ExitCode=$LASTEXITCODE}
+          } finally { Pop-Location }
+          Push-Location (Join-Path $env:RUNNER_TEMP 'ofm-1386-head')
+          try {
+            & $node $driver studio
+            $rows += [pscustomobject]@{Probe='studio-head-exact'; ExitCode=$LASTEXITCODE}
+            & $node $driver filtered-direct
+            $rows += [pscustomobject]@{Probe='native-identical-filtered-01'; ExitCode=$LASTEXITCODE}
+            & $node $driver os-direct
+            $rows += [pscustomobject]@{Probe='native-os-allowlist'; ExitCode=$LASTEXITCODE}
+            & $node $driver filtered-direct
+            $rows += [pscustomobject]@{Probe='native-identical-filtered-02'; ExitCode=$LASTEXITCODE}
+            & $node $driver production $script $manifest
+            $rows += [pscustomobject]@{Probe='bundled-production'; ExitCode=$LASTEXITCODE}
+            & $node $driver runner-exact
+            $rows += [pscustomobject]@{Probe='native-full-original'; ExitCode=$LASTEXITCODE}
+          } finally { Pop-Location }
+          foreach ($row in $rows) { Write-Output ('OFM_V11_EXIT ' + ($row | ConvertTo-Json -Compress)) }
+          if ($rows.Count -ne 7 -or @($rows | Where-Object ExitCode -ne 0).Count -ne 0) {
+            throw 'A recorded v11 probe failed. Keep every result and do not merge based on this diagnostic.'
+          }
