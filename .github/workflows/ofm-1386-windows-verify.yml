@@ -1,0 +1,131 @@
+# Temporary fork experiment. Never PR or merge this workflow.
+name: OFM 1386 Windows native compiler cold cross-over
+on:
+  push:
+    branches: ['verify/ofm-1386-windows-compile-v8']
+    paths:
+      - '.github/workflows/ofm-1386-windows-verify.yml'
+      - 'scripts/ofm-1386-v8-compile-ab.mjs'
+      - 'scripts/ofm-1386-win-fork-acceptance.mjs'
+
+permissions: {}
+concurrency:
+  group: ofm-1386-windows-v8
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-1386-windows-compile-v8'
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [add-type, codedom]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      CANDIDATE: 'f6c17c64324f8b8d9150f6372c2ee3da70ce9f38'
+      GIT_TERMINAL_PROMPT: '0'
+      GCM_INTERACTIVE: Never
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Anonymous checkout and pin the official portable runtime
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub hosted Windows required' }
+          if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid immutable verification revision' }
+          $test = Join-Path $env:RUNNER_TEMP 'ofm-1386-test'
+          New-Item -ItemType Directory -Path $test | Out-Null
+          git -C $test init --quiet
+          git -C $test fetch --quiet --no-tags --depth=3 https://github.com/look-back-lysj/dsh-our-free-model.git $env:GITHUB_SHA
+          $parent = (git -C $test rev-parse "${env:GITHUB_SHA}^").Trim()
+          if ($env:CANDIDATE -cnotmatch '^[a-f0-9]{40}$' -or $parent -ne $env:CANDIDATE) { throw 'Unexpected repaired candidate; require one verification-only commit' }
+          $changes = @(git -C $test diff --name-only $env:CANDIDATE $env:GITHUB_SHA)
+          if ((($changes | Sort-Object) -join ',') -ne '.github/workflows/ofm-1386-windows-verify.yml,scripts/ofm-1386-v8-compile-ab.mjs,scripts/ofm-1386-win-fork-acceptance.mjs') { throw 'Unexpected verification branch changes' }
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-win-fork-acceptance.mjs" | Set-Content -LiteralPath $script -Encoding utf8NoBOM
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'ofm-1386-v8-compile-ab.mjs'
+          git -C $test show "${env:GITHUB_SHA}:scripts/ofm-1386-v8-compile-ab.mjs" | Set-Content -LiteralPath $diagnostic -Encoding utf8NoBOM
+          foreach ($method in @('add-type', 'codedom')) {
+            git -C $test worktree add --quiet --detach (Join-Path $env:RUNNER_TEMP ('ofm-1386-ab-' + $method)) $env:CANDIDATE
+          }
+
+          # Published checksums: https://nodejs.org/en/blog/release/v22.24.0#shasums
+          # Establish archive provenance BEFORE execution OR member digesting.
+          $url = 'https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64.zip'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366') { throw 'Official Node archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          $portable = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64'
+          $node = Join-Path $portable 'node.exe'
+          $license = Join-Path $portable 'LICENSE'
+          $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($nodeHash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825') { throw 'Official Node executable digest mismatch' }
+          if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Node Windows signature did not validate' }
+          if ((& $node -p "process.platform + '-' + process.arch + ' ' + process.version") -ne 'win32-x64 v22.24.0') { throw 'Wrong platform or version' }
+          $manifest = @{
+            platform = 'win32-x64'; version = '22.24.0'; executable = $node
+            sha256 = $nodeHash; size = (Get-Item -LiteralPath $node).Length
+            license = @{
+              spdx = 'MIT'; kind = 'host-reviewed'; path = $license; source = $url
+              size = (Get-Item -LiteralPath $license).Length
+              sha256 = (Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json') -Encoding utf8NoBOM
+
+      - name: Cross over compiler order and keep all actual failures visible
+        env:
+          FIRST: ${{ matrix.first }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $node = Join-Path $env:RUNNER_TEMP 'node-v22.24.0-win-x64/node.exe'
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'ofm-1386-v8-compile-ab.mjs'
+          $script = Join-Path $env:RUNNER_TEMP 'ofm-1386-win-fork-acceptance.mjs'
+          $manifest = Join-Path $env:RUNNER_TEMP 'ofm-reviewed-runtime.json'
+          if ($env:FIRST -notin @('add-type','codedom')) { throw 'Unknown compiler comparison' }
+          $second = if ($env:FIRST -eq 'add-type') { 'codedom' } else { 'add-type' }
+          $results = @()
+          Write-Output 'Not a merge gate. Uninstrumented Windows v6 failed; see run 50750985569. v7 located cold Add-Type cost; see run 50753283850.'
+          # The first production probe runs before any explicit compiler control.
+          # The two jobs run on separate hosted VMs; the swapped order measures both first and subsequent use.
+          foreach ($method in @($env:FIRST, $second)) {
+            $ordinal = if ($method -eq $env:FIRST) { 'first' } else { 'second' }
+            Push-Location (Join-Path $env:RUNNER_TEMP ('ofm-1386-ab-' + $method))
+            try {
+              & $node $diagnostic check $method 2>&1 | ForEach-Object { if ($_ -cmatch '^OFM_AB_STATIC ') { Write-Output $_ } }
+              $check = $LASTEXITCODE
+              if ($check -ne 0) { $results += [pscustomobject]@{ Probe='static'; Compiler=$method; Order=$ordinal; ExitCode=$check }; continue }
+              & $node $diagnostic instrument $method 2>&1 | ForEach-Object { if ($_ -cmatch '^OFM_AB_STATIC ') { Write-Output $_ } }
+              $instrument = $LASTEXITCODE
+              if ($instrument -ne 0) { $results += [pscustomobject]@{ Probe='instrumentation'; Compiler=$method; Order=$ordinal; ExitCode=$instrument }; continue }
+              & $node $script $manifest 2>&1 | ForEach-Object {
+                $line = $_.ToString()
+                if ($line -cmatch '^OFM_AB_(PHASE|PRODUCTION) ' -or $line -cmatch '^PASS (boot|bundled startup|candidate production wiring) ') { Write-Output $line }
+              }
+              $results += [pscustomobject]@{ Probe='production'; Compiler=$method; Order=$ordinal; ExitCode=$LASTEXITCODE }
+            } finally { Pop-Location }
+          }
+          # Session stdout stays exact; diagnostic labels and booleans only. No SIDs, paths or auth values.
+          foreach ($method in @($second, $env:FIRST)) {
+            Push-Location (Join-Path $env:RUNNER_TEMP ('ofm-1386-ab-' + $method))
+            try {
+              foreach ($fixture in @('valid', 'spawn-allowed', 'active-process-limit', 'invalid-limits', 'source-corrupt')) {
+                & $node $diagnostic control $method $fixture 2>&1 | ForEach-Object {
+                  if ($_.ToString() -cmatch '^OFM_AB_CONTROL ') { Write-Output $_ }
+                }
+                $results += [pscustomobject]@{ Probe=$fixture; Compiler=$method; Order='followup'; ExitCode=$LASTEXITCODE }
+              }
+            } finally { Pop-Location }
+          }
+          foreach ($row in $results) { Write-Output ('OFM_AB_RESULT ' + ($row | ConvertTo-Json -Compress)) }
+          if ($results.Count -ne 12 -or @($results | Where-Object ExitCode -ne 0).Count -gt 0) {
+            throw 'One or more Windows A/B probes failed; do not treat diagnostic timing as passing product acceptance.'
+          }
