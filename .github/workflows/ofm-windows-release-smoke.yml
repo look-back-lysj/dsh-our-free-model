@@ -1,0 +1,97 @@
+name: Verify official OFM v3.2.0 desktop on disposable Windows
+on:
+  push:
+    branches: ['verify/ofm-v320-release-smoke']
+    paths: ['.github/workflows/ofm-windows-release-smoke.yml']
+permissions: {}
+jobs:
+  desktop:
+    if: github.repository == 'look-back-lysj/dsh-our-free-model' && github.ref == 'refs/heads/verify/ofm-v320-release-smoke'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Verify official EXE bytes and signature before execution
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          $root = Join-Path $env:RUNNER_TEMP 'OFM v320 release smoke 中文'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $setup = Join-Path $root 'setup.exe'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri 'https://github.com/Ebony-Vinyl/dsh-our-free-model/releases/download/v3.2.0/Our.Free.Model_3.2.0_x64-setup.exe' -OutFile $setup -TimeoutSec 120
+          if ((Get-Item -LiteralPath $setup).Length -ne 28569730 -or (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne '4657e3beba2dfcf051654c3549b354e6c2cd9d83c5dc75fb7ac6a35fd243c765') { throw 'Official release bytes did not match' }
+          Write-Output 'Pinned official archive digest and size match'
+          $signature = Get-AuthenticodeSignature -LiteralPath $setup
+          Write-Output "Installer Authenticode: $($signature.Status)"
+          if ($signature.Status -ne 'Valid') { throw 'Installer signature does not validate; no installer, app or embedded executable was run.' }
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          $out = Join-Path $root 'app'
+          & 7z x $setup "-o$out" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS read-only extraction failed; installer was not run' }
+      - name: Test extracted desktop child readiness with isolated profiles
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'OFM v320 release smoke 中文'
+          $out = Join-Path $root 'app'
+          $apps = @(Get-ChildItem -LiteralPath $out -Recurse -File -Filter '*.exe' | Where-Object {
+            $_.Name -notmatch 'uninstall|setup' -and
+            (Test-Path -LiteralPath (Join-Path $_.DirectoryName 'runtime\node.exe')) -and
+            (Test-Path -LiteralPath (Join-Path $_.DirectoryName 'service\packages\desktop\service-host.mjs'))
+          })
+          if ($apps.Count -ne 1) { throw 'NSIS resource layout did not identify a unique extracted desktop; no app was run' }
+          $app = $apps[0]
+          $appSig = Get-AuthenticodeSignature -LiteralPath $app.FullName
+          Write-Output "Extracted desktop Authenticode: $($appSig.Status)"
+          if ($appSig.Status -ne 'Valid') { throw 'Extracted desktop signature does not validate; desktop was not run' }
+          $node = Join-Path $app.DirectoryName 'runtime\node.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $node).Status -ne 'Valid') { throw 'Embedded runtime signature does not validate; desktop was not run' }
+          foreach ($scenario in @('fresh', 'synthetic-existing-settings')) {
+            $data = Join-Path $root "$scenario 中文目录"
+            $env:OFM_HOME = $data
+            $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root "$scenario-webview"
+            $settings = Join-Path $data 'settings.json'
+            if ($scenario -eq 'synthetic-existing-settings') {
+              New-Item -ItemType Directory -Path $data | Out-Null
+              $testKey = [guid]::NewGuid().ToString('N')
+              @{ forwardKey = $testKey; standalonePort = 0; standaloneLanEnabled = $false } |
+                ConvertTo-Json | Set-Content -LiteralPath $settings -Encoding utf8NoBOM
+            }
+            $desktop = Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -WindowStyle Hidden -PassThru
+            try {
+              $deadline = [datetime]::UtcNow.AddSeconds(90)
+              $ready = $false
+              while ([datetime]::UtcNow -lt $deadline) {
+                if ($desktop.HasExited) { throw "Desktop exited before ready in $scenario" }
+                $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($desktop.Id)" |
+                  Where-Object { $_.ExecutablePath -eq $node })
+                if ($children.Count -eq 1) {
+                  $ports = @(Get-NetTCPConnection -State Listen -OwningProcess $children[0].ProcessId -ErrorAction SilentlyContinue |
+                    Where-Object { $_.LocalAddress -eq '127.0.0.1' })
+                  foreach ($listener in $ports) {
+                    try {
+                      $health = Invoke-RestMethod -Uri "http://127.0.0.1:$($listener.LocalPort)/health" -NoProxy -TimeoutSec 2 -MaximumRedirection 0
+                      if ($health.ok -eq $true -and $health.service -eq 'our-free-model-standalone' -and $health.version -eq '3.2.0') {
+                        $ready = $true
+                        break
+                      }
+                    } catch { continue }
+                  }
+                }
+                if ($ready -and (Test-Path -LiteralPath $settings)) { break }
+                Start-Sleep -Milliseconds 500
+              }
+              if (!$ready) { throw "No version-matched local backend readiness in $scenario" }
+              $saved = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+              if (!$saved.forwardKey) { throw "Settings not persisted in $scenario" }
+              if ($scenario -eq 'synthetic-existing-settings' -and $saved.forwardKey -ne $testKey) { throw 'Synthetic setting was changed unexpectedly' }
+              Write-Output "PASS $scenario extracted desktop / owned loopback backend / settings"
+            } finally {
+              if (!$desktop.HasExited) {
+                $desktop.Kill($true)
+                $desktop.WaitForExit(8000) | Out-Null
+              }
+            }
+          }
