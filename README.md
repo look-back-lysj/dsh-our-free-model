@@ -13,7 +13,7 @@
   <br>
   <sub>JavaScript 周榜第 1 · 2026-10-05 至 10-11（截至 10-11）</sub>
 
-<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 5 群** · 1128964440 · [扫码入群](docs/images/qq-group-1128964440.png)
+<img src="docs/images/rails/p-chat.svg" width="23" alt="" align="middle"> **OFM 技术交流 6 群** · 756199839 · [扫码入群](docs/images/qq-group-756199839.png)
 
 </div>
 
@@ -103,6 +103,8 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 
 <img src="docs/images/rails/p-chat.svg" width="21" alt="" align="middle"> **接入模型**　[免费车道](docs/features.md#免费车道)和 Kilo 免费池无需账号或 Key。也可以用[已有账号](docs/features.md#账号渠道与-eac)、[自己的 Key 或本地端点](docs/features.md#聚合渠道)。
 
+TRAE 的模型总数按启用账号合并去重。展开列表可查看各账号的数量和缓存状态。[签到、限流与输出上限](docs/features.md#账号渠道与-eac)
+
 <img src="docs/images/rails/p-net.svg" width="21" alt="" align="middle"> **共用接口**　[本地网关](docs/features.md#本地网关)支持 OpenAI Chat Completions、Responses 和 Anthropic Messages。可以配置[自动降级](docs/features.md#路由)、[省 Token](docs/features.md#省-token)，在[看板](docs/features.md#看板与界面)查看用量、速度和首字延迟。
 
 <img src="docs/images/rails/p-screens.svg" width="21" alt="" align="middle"> [14 个设置页与使用速查](docs/ofm-guide.md)　·　[插件中心](docs/features.md#插件中心)　·　[公告与升级](docs/features.md#公告与升级)
@@ -117,7 +119,7 @@ dsh plugin --profile web add @ebony-vinyl/dsh-our-free-model
 
 OFM 是客户端，不托管、不修改、不过滤上游模型的输出。回答可能有误，请遵守所用服务的条款。并行对话请传会话 ID，缺失 ID 的请求会共用全局会话。详见[已知边界](docs/features.md#已知边界)。
 
-EAC 需经 GitHub 授权并给仓库点 Star，模型以网关实际开放情况为准。中国大陆以外可能无法访问。EAC 协付会转发完整请求，包括提示词、上下文、工具结果和附件，运营方能看到正文。留存、训练和删除政策仍待确认。
+EAC 需使用[受支持的宿主](docs/features.md#账号渠道与-eac)，并经 GitHub 授权并给仓库点 Star，模型以网关实际开放情况为准。中国大陆以外可能无法访问。EAC 协付会转发完整请求，包括提示词、上下文、工具结果和附件，运营方能看到正文。留存、训练和删除政策仍待确认。
 
 凭据文件只存本机，调用模型、查询额度或刷新令牌时会向所选服务商发送认证材料。详见[网络与隐私边界](docs/privacy-and-network.md)。
 
